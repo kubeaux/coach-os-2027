@@ -1,0 +1,11 @@
+# Science de l'hypertrophie & Programmation (règles verrouillées)
+
+- **Tension mécanique & proximité de l'échec** : s'appuyer sur la littérature récente (ex. Refalo et al., 8 semaines comparant l'échec musculaire momentané vs séries arrêtées avec des répétitions en réserve). Viser majoritairement **1–2 RIR** (répétitions en réserve) sur les séries de travail pour maximiser le stimulus tout en contenant la fatigue nerveuse et articulaire. Réserver 0 RIR aux isolations sûres en fin de bloc si la récupération suit.
+- **Volume & intensité par exercice** : privilégier **2 séries effectives vraiment dures** par exercice (après échauffement progressif non compté), plutôt que 4–5 séries médiocres à moitié engagées.
+- **Fréquence** : entraîner chaque groupe musculaire **2 fois par semaine** (split Upper/Lower 3 à 4 j/semaine, ou Full Body circuit 2–3 tours pour contraintes de temps).
+- **Focus musculaire (spécialisation)** : maximum **1 à 2 groupes prioritaires** par bloc de 8–12 semaines (souvent haut des pecs, deltoïdes latéraux/arrière, bras ou dos selon le bilan photo), en ajoutant +2 à +4 séries hebdomadaires sans exploser la fatigue globale.
+- **Repos** : **2 à 3 minutes** entre les séries polyarticulaires lourdes (1 min 30 – 2 min sur petites isolations) pour préserver la qualité mécanique et le volume de reps.
+- **Exécution standardisée** : même amplitude complète (accent sur la position étirée), contrôle de la phase excentrique (2–3 s), pas d'élan parasite pour tricher sur le poids.
+- **Double progression** : pour chaque exercice, fixer une plage (ex. `6–10 reps`). Rester à la même charge jusqu'à valider le haut de la plage proprement à 1–2 RIR sur toutes les séries effectives, puis augmenter de +1,25 à +2,5 kg (+5 kg max sur gros bas du corps).
+- **Constance** : ne JAMAIS changer de programme toutes les 4 semaines. Conserver les mêmes exercices au moins **8 à 12 semaines** pour mesurer une vraie surcharge progressive. Prévoir un deload (-40 % de volume ou -10 % de charge) uniquement si la performance chute sur 2 séances d'affilée ou si la fatigue/sommeil s'effondrent.
+- **Conditionnement** : ajouter 1 à 2 touches cardio / athlétique par semaine (zone 2, boxe, corde à sauter, sled push, course) sans saboter la récupération des jambes avant le Lower.
