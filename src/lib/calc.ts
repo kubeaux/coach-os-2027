@@ -1,4 +1,4 @@
-import type { Db, DailyEntry, ExerciseLog, ExerciseTpl, SessionTpl, SplitId, WorkoutLog } from '../types'
+import type { ConditioningSlot, Db, DailyEntry, ExerciseLog, ExerciseTpl, SessionTpl, SetLog, SplitId, WorkoutLog } from '../types'
 import { addDays, diffDays, range, weekdayOf } from './dates'
 
 // ---------- Formats ----------
@@ -228,33 +228,31 @@ export interface ReadinessPart {
   weight: number
 }
 
-/** Readiness % = sommeil + forme ressentie + hydratation + tenue des calories (veille). */
+/**
+ * Readiness % = sommeil + énergie au réveil + qualité de nuit + stress + hydratation et calories (veille).
+ * Il faut au moins le sommeil ou l'énergie du jour : sans cela, aucun score n'est affiché.
+ */
 export function readiness(db: Db, date: string): { score: number | null; parts: ReadinessPart[] } {
   const t = db.settings.targets
   const d = dailyOf(db, date)
+  const c = db.checkins[date]
+  const yesterday = addDays(date, -1)
   const parts: ReadinessPart[] = []
   if (d.sleep !== undefined) {
-    parts.push({ label: 'Sommeil', score: clamp(((d.sleep - 4) / (t.sleep - 4)) * 100, 0, 100), detail: `${fmt(d.sleep)} h`, weight: 0.35 })
+    parts.push({ label: 'Sommeil', score: clamp(((d.sleep - 4) / Math.max(1, t.sleep - 4)) * 100, 0, 100), detail: `${fmt(d.sleep)} h`, weight: 0.35 })
   }
-  if (d.fatigue !== undefined) {
-    parts.push({ label: 'Forme ressentie', score: ((d.fatigue - 1) / 4) * 100, detail: `${d.fatigue} / 5`, weight: 0.3 })
-  }
-  if (d.water !== undefined) {
-    parts.push({ label: 'Hydratation', score: clamp((d.water / t.water) * 100, 0, 100), detail: `${fmt(d.water)} L`, weight: 0.15 })
-  }
-  const yesterday = addDays(date, -1)
-  const calDay = hasMeals(db, date) && dayTotals(db, date).kcal > t.kcal * 0.8 ? date : hasMeals(db, yesterday) ? yesterday : null
-  if (calDay) {
-    const r = dayTotals(db, calDay).kcal / t.kcal
+  const energy = c?.morningEnergy ?? d.fatigue
+  if (energy !== undefined) parts.push({ label: 'Énergie au réveil', score: ((energy - 1) / 4) * 100, detail: `${energy} / 5`, weight: 0.3 })
+  if (d.sleep === undefined && energy === undefined) return { score: null, parts: [] }
+  if (c?.sleepQuality !== undefined) parts.push({ label: 'Qualité du sommeil', score: ((c.sleepQuality - 1) / 4) * 100, detail: `${c.sleepQuality} / 5`, weight: 0.15 })
+  if (c?.stress !== undefined) parts.push({ label: 'Stress', score: ((5 - c.stress) / 4) * 100, detail: `${c.stress} / 5`, weight: 0.2 })
+  const water = dailyOf(db, yesterday).water
+  if (water !== undefined) parts.push({ label: 'Hydratation (veille)', score: clamp((water / t.water) * 100, 0, 100), detail: `${fmt(water)} L`, weight: 0.1 })
+  if (hasMeals(db, yesterday)) {
+    const r = dayTotals(db, yesterday).kcal / t.kcal
     const dev = Math.abs(r - 1)
-    parts.push({
-      label: 'Calories tenues',
-      score: clamp(dev <= 0.1 ? 100 : 100 - (dev - 0.1) * 250, 0, 100),
-      detail: `${Math.round(r * 100)} % de la cible`,
-      weight: 0.2,
-    })
+    parts.push({ label: 'Calories (veille)', score: clamp(dev <= 0.1 ? 100 : 100 - (dev - 0.1) * 250, 0, 100), detail: `${Math.round(r * 100)} % de la cible`, weight: 0.15 })
   }
-  if (!parts.length) return { score: null, parts }
   const w = parts.reduce((s, p) => s + p.weight, 0)
   return { score: Math.round(parts.reduce((s, p) => s + p.score * p.weight, 0) / w), parts }
 }
@@ -285,3 +283,163 @@ export const metricDone = {
   sommeil: (db: Db, d: string) => (dailyOf(db, d).sleep ?? 0) >= db.settings.targets.sleep,
   cardio: (db: Db, d: string) => (dailyOf(db, d).cardio?.length ?? 0) > 0,
 }
+
+// ---------- Tonnage, séries dures, charge ----------
+export const setTonnage = (s: SetLog) => (s.load > 0 && s.reps > 0 ? s.load * s.reps : 0)
+export const logTonnage = (l: WorkoutLog) => l.exercises.reduce((a, e) => a + e.sets.reduce((b, s) => b + setTonnage(s), 0), 0)
+export const logSetCount = (l: WorkoutLog) => l.exercises.reduce((a, e) => a + e.sets.length, 0)
+/** Série « dure » = tenue à la réserve visée par le bloc (RIR de la semaine ou moins). */
+export const isHardSet = (s: SetLog, week: number) => s.rir <= targetRir(week).max
+export const logHardSets = (l: WorkoutLog) => l.exercises.reduce((a, e) => a + e.sets.filter((s) => isHardSet(s, l.week)).length, 0)
+export const logsOn = (db: Db, date: string) => db.logs.filter((l) => l.date === date && logSetCount(l) > 0)
+export const dayTonnage = (db: Db, date: string) => logsOn(db, date).reduce((a, l) => a + logTonnage(l), 0)
+export const mondayOf = (date: string) => addDays(date, -(weekdayOf(date) - 1))
+
+/** Durée estimée : travail ~45 s par série + repos prévu + 8 min d'échauffement, arrondie à 5 min. */
+export function estimateMinutes(s: SessionTpl): number {
+  const sec = s.exercises.reduce((a, e) => a + e.sets * (45 + e.restSec), 0)
+  return Math.max(10, Math.round((sec / 60 + 8) / 5) * 5)
+}
+export const sessionSets = (s: SessionTpl) => s.exercises.reduce((a, e) => a + e.sets, 0)
+export function findTemplate(db: Db, sessionId: string): SessionTpl | undefined {
+  for (const list of Object.values(db.program.splits)) {
+    const t = list.find((x) => x.id === sessionId)
+    if (t) return t
+  }
+  return undefined
+}
+
+// ---------- Planning (séances + conditionnement) ----------
+export type Kind = 'Force' | 'Focus' | 'Cardio' | 'Récup'
+export const KIND_COLOR: Record<Kind, string> = { Force: '#74A87F', Focus: '#D48436', Cardio: '#E07C93', Récup: '#A8A498' }
+export const sessionKind = (s: SessionTpl, focus: string[]): Kind => (s.exercises.some((e) => isFocused(e, focus)) ? 'Focus' : 'Force')
+export const condKind = (c: ConditioningSlot): Kind => (c.intensity === 'Facile' ? 'Récup' : 'Cardio')
+
+export interface PlanItem {
+  key: string
+  date: string
+  type: 'muscu' | 'cond'
+  title: string
+  kind: Kind
+  session?: SessionTpl
+  cond?: ConditioningSlot
+  exos: number
+  sets: number
+  minutes: number
+  /** Réserve visée (muscu) ou intensité (cardio). */
+  effort: string
+  done: boolean
+}
+
+export function planForDate(db: Db, date: string): PlanItem[] {
+  const out: PlanItem[] = []
+  const week = weekOf(date, db.settings.blockStart)
+  const s = sessionForDate(db, date)
+  if (s) {
+    out.push({
+      key: `${date}-${s.id}`, date, type: 'muscu', title: s.name, kind: sessionKind(s, db.program.focus), session: s,
+      exos: s.exercises.length, sets: sessionSets(s), minutes: estimateMinutes(s), effort: `RIR ${targetRir(week).label}`,
+      done: logsOn(db, date).length > 0,
+    })
+  }
+  const wd = weekdayOf(date)
+  for (const c of db.program.conditioning.filter((x) => x.weekday === wd)) {
+    out.push({
+      key: `${date}-${c.id}`, date, type: 'cond', title: c.type, kind: condKind(c), cond: c,
+      exos: 0, sets: 0, minutes: c.minutes, effort: c.intensity, done: (dailyOf(db, date).cardio?.length ?? 0) > 0,
+    })
+  }
+  return out
+}
+
+export const planRange = (db: Db, from: string, days: number): PlanItem[] =>
+  Array.from({ length: days }, (_, i) => planForDate(db, addDays(from, i))).flat()
+
+/** Séances à venir (aujourd'hui compris, hors déjà terminées). */
+export const upcomingPlan = (db: Db, from: string, horizonDays = 14): PlanItem[] => planRange(db, from, horizonDays).filter((p) => !p.done)
+
+// ---------- Volume hebdomadaire ----------
+export interface WeekDayStat {
+  date: string
+  sets: number
+  plannedSets: number
+  tonnage: number
+}
+export function weekStats(db: Db, date: string) {
+  const mon = mondayOf(date)
+  const days: WeekDayStat[] = Array.from({ length: 7 }, (_, i) => {
+    const d = addDays(mon, i)
+    const s = sessionForDate(db, d)
+    const logs = logsOn(db, d)
+    return { date: d, sets: logs.reduce((a, l) => a + logHardSets(l), 0), plannedSets: s ? sessionSets(s) : 0, tonnage: logs.reduce((a, l) => a + logTonnage(l), 0) }
+  })
+  const plannedSessions = days.filter((d) => d.plannedSets > 0).length
+  const doneSessions = days.filter((d) => logsOn(db, d.date).length > 0).length
+  return {
+    days,
+    sets: days.reduce((a, d) => a + d.sets, 0),
+    plannedSets: days.reduce((a, d) => a + d.plannedSets, 0),
+    tonnage: days.reduce((a, d) => a + d.tonnage, 0),
+    plannedSessions,
+    doneSessions,
+  }
+}
+
+/** Ratio charge aiguë (7 j) / chronique (28 j ÷ 4), en tonnage. Null tant qu'il n'y a pas 28 jours d'historique. */
+export function acwr(db: Db, date: string): { ratio: number | null; label: string; tone: 'green' | 'amber' | 'red' | 'slate' } {
+  const none = { ratio: null, label: 'Pas assez d’historique', tone: 'slate' as const }
+  const first = db.logs.filter((l) => logSetCount(l) > 0).map((l) => l.date).sort()[0]
+  if (!first || diffDays(first, date) < 27) return none
+  const sum = (from: string, to: string) => range(from, to).reduce((a, d) => a + dayTonnage(db, d), 0)
+  const chronic = sum(addDays(date, -27), date) / 4
+  if (chronic <= 0) return none
+  const r = Math.round((sum(addDays(date, -6), date) / chronic) * 100) / 100
+  if (r < 0.8) return { ratio: r, label: 'Sous-charge', tone: 'amber' }
+  if (r <= 1.3) return { ratio: r, label: 'Optimal', tone: 'green' }
+  if (r <= 1.35) return { ratio: r, label: 'Limite haute', tone: 'amber' }
+  return { ratio: r, label: 'Charge élevée', tone: 'red' }
+}
+
+// ---------- Analyse d'une séance terminée ----------
+export function analyzeLog(db: Db, log: WorkoutLog) {
+  const sorted = logsSorted(db)
+  const idx = sorted.findIndex((l) => l.id === log.id)
+  const before = idx >= 0 ? sorted.slice(0, idx) : sorted
+  let progressed = 0
+  let compared = 0
+  const pain: string[] = []
+  const rirs: number[] = []
+  for (const e of log.exercises) {
+    if (!e.sets.length) continue
+    rirs.push(...e.sets.map((s) => s.rir))
+    if (e.sets.some((s) => s.pain)) pain.push(e.name)
+    let prev: ExerciseLog | undefined
+    for (let i = before.length - 1; i >= 0 && !prev; i--) {
+      prev = before[i].exercises.find((x) => (x.exId === e.exId || x.name === e.name) && x.sets.length > 0)
+    }
+    if (!prev) continue
+    compared++
+    const load = Math.max(...e.sets.map((s) => s.load))
+    const pLoad = Math.max(...prev.sets.map((s) => s.load))
+    const reps = e.sets.reduce((a, s) => a + s.reps, 0)
+    const pReps = prev.sets.reduce((a, s) => a + s.reps, 0)
+    if (load > pLoad || (load === pLoad && reps > pReps)) progressed++
+  }
+  const avgRir = avg(rirs)
+  const parts: string[] = []
+  if (compared === 0) parts.push('Séance de référence : première trace de ces exercices')
+  else if (progressed > 0) parts.push(`Double progression validée sur ${progressed} exo${progressed > 1 ? 's' : ''}`)
+  else parts.push('Pas de progression cette fois : garde les mêmes charges')
+  if (avgRir !== null) parts.push(`RIR moyen ${fmt(avgRir, 1)}`)
+  if (pain.length) parts.push(`douleur signalée : ${pain.join(', ')}`)
+  // Tendance : tonnage des dernières séances du même type, jusqu'à celle-ci
+  const trend = [...before.filter((l) => l.sessionId === log.sessionId && logTonnage(l) > 0).slice(-5), log].map(logTonnage)
+  return { text: parts.join(' · '), trend, progressed, pain }
+}
+
+export const MOBILITY_ITEMS = [
+  { id: 'echauffement', label: 'Échauffement articulaire', detail: '5 min' },
+  { id: 'epaules', label: 'Épaules & omoplates', detail: '3 min' },
+  { id: 'hanches', label: 'Hanches & chevilles', detail: '3 min' },
+  { id: 'dos', label: 'Gainage & bas du dos', detail: '3 min' },
+]

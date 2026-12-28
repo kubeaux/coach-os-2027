@@ -129,7 +129,7 @@ export default function DotsTab() {
     <div className="-mx-1 rounded-3xl bg-zinc-950 p-4 text-zinc-100 shadow-xl sm:p-6">
       <div className="mb-5 flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Year in Dots</h1>
+          <h1 className="font-editorial text-4xl leading-none">Year in Dots</h1>
           <p className="text-sm text-zinc-400">Chaque point est un jour tenu. Ne casse pas la chaîne.</p>
         </div>
         <div className="flex items-center gap-1 rounded-full bg-zinc-900 px-1 py-1">

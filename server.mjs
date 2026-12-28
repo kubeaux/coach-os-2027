@@ -45,15 +45,67 @@ function writeDbAtomic(obj) {
   fs.renameSync(tmp, DB_FILE)
 }
 
+// ---------- Migration non destructive V1 -> V2 ----------
+// Préserve 100 % des champs existants ; ajoute uniquement les clés V2 manquantes avec des valeurs par défaut sûres
+// (vides : aucune donnée physiologique n'est inventée). Ne modifie jamais l'objet reçu et n'écrit rien sur le disque.
+const WEEK_DAYS = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim']
+const isPlainObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
+const isMissingVal = (v) => v === undefined || v === null
+
+export function migrateCoachDb(raw) {
+  if (!isPlainObj(raw)) return raw
+  const out = { ...raw }
+  const fill = (key, make) => {
+    if (isMissingVal(out[key])) out[key] = make()
+  }
+  // checkins : { 'AAAA-MM-JJ': { date, restingHr?, hrv?, stress?, morningEnergy?, perceivedLoad?, battery?, mood?, notes?, source } }
+  fill('checkins', () => ({}))
+  // soreness : { epaules?: { status: 'ok'|'tension'|'douleur', date, note? }, … } — zone absente = jamais renseignée
+  fill('soreness', () => ({}))
+  // bodyScans : [{ id, date, bodyFatPct?, leanMassKg?, source: 'saisi'|'estime'|'importe' }]
+  fill('bodyScans', () => [])
+  // recipes : [{ id, name, photoUrl, kcal, protein, carbs, fat, prepMinutes, tags, ingredients }]
+  fill('recipes', () => [])
+  fill('weeklyMenu', () => ({ days: Object.fromEntries(WEEK_DAYS.map((d) => [d, []])) }))
+  if (isPlainObj(out.weeklyMenu)) {
+    const days = isPlainObj(out.weeklyMenu.days) ? { ...out.weeklyMenu.days } : {}
+    for (const d of WEEK_DAYS) if (isMissingVal(days[d])) days[d] = []
+    out.weeklyMenu = { ...out.weeklyMenu, days }
+  }
+  // milestones : [{ id, title, targetDate, startDate, category, progressPct }]
+  fill('milestones', () => [])
+  fill('coachNotes', () => ({}))
+  if (isPlainObj(out.coachNotes)) {
+    const c = { ...out.coachNotes }
+    if (isMissingVal(c.nutritionNote)) c.nutritionNote = ''
+    if (isMissingVal(c.nutritionNoteUpdatedAt)) c.nutritionNoteUpdatedAt = null
+    if (isMissingVal(c.weeklyNote)) c.weeklyNote = ''
+    if (isMissingVal(c.weeklyNoteUpdatedAt)) c.weeklyNoteUpdatedAt = null
+    out.coachNotes = c
+  }
+  return out
+}
+
 if (!fs.existsSync(DB_FILE)) {
-  writeDbAtomic(buildSeed())
+  // (la base de départ passe elle aussi par la migration)
+  writeDbAtomic(migrateCoachDb(buildSeed()))
   console.log('Base de départ créée : data/coach-db.json')
 } else {
   // Copie de sécurité au démarrage (la base elle-même n'est jamais modifiée ici).
+  // Une base illisible ne doit jamais remplacer la dernière bonne copie.
   try {
+    JSON.parse(fs.readFileSync(DB_FILE, 'utf8'))
     fs.copyFileSync(DB_FILE, path.join(DATA_DIR, 'coach-db.backup.json'))
   } catch {
-    /* sans importance */
+    /* signalé juste après */
+  }
+  // Contrôle de migration V2 : fusion en mémoire uniquement ; le fichier n'est réécrit qu'à ta prochaine modification.
+  try {
+    const raw = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'))
+    const added = Object.keys(migrateCoachDb(raw)).filter((k) => !(k in raw))
+    if (added.length) console.log(`Migration V2 (à la lecture, fichier inchangé) : ${added.join(', ')}`)
+  } catch {
+    console.warn('Attention : data/coach-db.json est illisible. Une copie de sécurité existe dans data/coach-db.backup.json.')
   }
 }
 
@@ -135,7 +187,7 @@ app.get('/api/health', async (_req, res) => {
 
 app.get('/api/data', (_req, res) => {
   try {
-    res.type('json').send(fs.readFileSync(DB_FILE, 'utf8'))
+    res.json(migrateCoachDb(JSON.parse(fs.readFileSync(DB_FILE, 'utf8'))))
   } catch (e) {
     console.error(e)
     res.status(500).json({ error: 'Impossible de lire la base de données (data/coach-db.json). Vérifie que le fichier existe et n’est pas corrompu.' })
@@ -144,11 +196,11 @@ app.get('/api/data', (_req, res) => {
 
 app.put('/api/data', (req, res) => {
   const b = req.body
-  if (!b || typeof b !== 'object' || Array.isArray(b) || typeof b.settings !== 'object' || typeof b.program !== 'object') {
+  if (!b || typeof b !== 'object' || Array.isArray(b) || !isPlainObj(b.settings) || !isPlainObj(b.program)) {
     return res.status(400).json({ error: 'Données invalides : la sauvegarde a été refusée pour protéger ta base.' })
   }
   try {
-    writeDbAtomic(b)
+    writeDbAtomic(migrateCoachDb(b))
     res.json({ ok: true, savedAt: new Date().toISOString() })
   } catch (e) {
     console.error(e)

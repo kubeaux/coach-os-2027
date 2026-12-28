@@ -1,105 +1,113 @@
-import type { ReactNode } from 'react'
-import { Droplets, Flame, Footprints, Minus, Moon, Play, Plus, Sun, TriangleAlert } from 'lucide-react'
-import type { TabId } from '../types'
+import { useState, type KeyboardEvent, type ReactNode } from 'react'
+import { ArrowRight, ClipboardCheck, Dumbbell, Moon, Sun, UtensilsCrossed, Video, HeartPulse } from 'lucide-react'
+import { Line, LineChart, ResponsiveContainer, XAxis, YAxis } from 'recharts'
+import type { DataSource, TabId } from '../types'
+import { JOINT_ZONES } from '../types'
 import { useDb } from '../lib/store'
-import { patchDaily } from '../lib/actions'
-import { addDays, diffDays, fmtLong, todayStr } from '../lib/dates'
+import { addDays, diffDays, fmtLong, todayStr, weekdayOf } from '../lib/dates'
 import {
-  dailyOf, dayTotals, declineFlags, fmt, isFocused, nextSession, painAlerts, readiness, sessionForDate, stepsTarget, targetRir, weekOf, blockEnd,
+  acwr, blockEnd, dailyOf, dayTotals, declineFlags, fmt, nextSession, painAlerts, readiness, sessionForDate, targetRir, weekOf, weekStats,
 } from '../lib/calc'
-import { Alert, Badge, Bar, Btn, Card, NumField } from '../components/ui'
+import { Alert, Badge, Btn } from '../components/ui'
+import CheckinModal from '../components/CheckinModal'
 
-function Banner({ dark, children, onToggle }: { dark: boolean; children: ReactNode; onToggle: () => void }) {
-  const stars = [[60, 30], [140, 70], [230, 24], [320, 60], [410, 28], [520, 52], [600, 22], [700, 64], [760, 34], [90, 110], [470, 100], [660, 120]]
+const SOURCE_LABEL: Record<DataSource, string> = { saisi: 'Saisi', importe: 'Importé', estime: 'Estimé' }
+const ZONE_LABEL: Record<string, string> = {
+  epaules: 'Épaules', coudes: 'Coudes', poignets: 'Poignets', bas_dos: 'Bas du dos', hanches: 'Hanches', genoux: 'Genoux', ischios: 'Ischios', chevilles: 'Chevilles',
+}
+const DAY_INITIALS = ['L', 'M', 'M', 'J', 'V', 'S', 'D']
+/** Initiale du jour de la semaine pour une date (lundi = 0). */
+const initialOf = (date: string) => DAY_INITIALS[weekdayOf(date) - 1]
+
+function SourceBadge({ source }: { source: DataSource }) {
   return (
-    <div className="relative overflow-hidden rounded-3xl shadow-sm">
-      <svg viewBox="0 0 800 230" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full" aria-hidden="true">
-        <defs>
-          <linearGradient id="sky-day" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#bae6fd" />
-            <stop offset="1" stopColor="#f0f9ff" />
-          </linearGradient>
-          <linearGradient id="sky-night" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#0b1120" />
-            <stop offset="1" stopColor="#1e293b" />
-          </linearGradient>
-        </defs>
-        <rect width="800" height="230" fill={dark ? 'url(#sky-night)' : 'url(#sky-day)'} />
-        {dark ? (
-          <>
-            {stars.map(([x, y], i) => (
-              <circle key={i} cx={x} cy={y} r={i % 3 === 0 ? 2 : 1.2} fill="#f8fafc" opacity={0.85} />
-            ))}
-            <circle cx="680" cy="70" r="30" fill="#e2e8f0" />
-            <circle cx="694" cy="60" r="27" fill="#0f172a" opacity="0.95" />
-          </>
-        ) : (
-          <>
-            <circle cx="680" cy="70" r="62" fill="#fde68a" opacity="0.35" />
-            <circle cx="680" cy="70" r="34" fill="#fbbf24" />
-            <ellipse cx="200" cy="60" rx="60" ry="16" fill="#fff" opacity="0.85" />
-            <ellipse cx="240" cy="52" rx="40" ry="14" fill="#fff" opacity="0.85" />
-            <ellipse cx="470" cy="100" rx="50" ry="12" fill="#fff" opacity="0.7" />
-          </>
-        )}
-        <path d="M0 190 Q 150 140 300 175 T 600 160 T 800 180 V230 H0Z" fill={dark ? '#1e293b' : '#a7f3d0'} opacity="0.9" />
-        <path d="M0 210 Q 200 175 400 200 T 800 195 V230 H0Z" fill={dark ? '#0f172a' : '#6ee7b7'} />
-      </svg>
-      <div className={`relative flex min-h-[190px] flex-col justify-between p-5 sm:p-6 ${dark ? 'text-white' : 'text-slate-900'}`}>
-        {children}
-        <button
-          onClick={onToggle}
-          className={`absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full backdrop-blur transition ${
-            dark ? 'bg-white/15 text-amber-200 hover:bg-white/25' : 'bg-white/70 text-amber-600 hover:bg-white'
-          }`}
-          aria-label={dark ? 'Passer en mode jour' : 'Passer en mode nuit'}
-          title={dark ? 'Mode jour' : 'Mode nuit'}
-        >
-          {dark ? <Sun size={20} /> : <Moon size={20} />}
-        </button>
-      </div>
+    <span className="inline-flex items-center rounded-full border border-current/25 px-2 py-0.5 text-[10px] font-semibold tracking-wide uppercase">{SOURCE_LABEL[source]}</span>
+  )
+}
+
+function MiniBar({ value, max, color = '#4E7E56', track = 'rgba(128,128,120,0.2)' }: { value: number; max: number; color?: string; track?: string }) {
+  const pct = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0
+  return (
+    <div className="h-1.5 w-full overflow-hidden rounded-full" style={{ background: track }}>
+      <div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, background: color }} />
     </div>
   )
 }
 
-function Ring({ value }: { value: number }) {
-  const r = 46
+/** Carte entière cliquable : Entrée / Espace déclenchent aussi l'action. */
+function onKey(fn: () => void) {
+  return (e: KeyboardEvent) => {
+    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault()
+      fn()
+    }
+  }
+}
+
+function FuelRing({ value, max }: { value: number; max: number }) {
+  const r = 52
   const c = 2 * Math.PI * r
-  const color = value >= 75 ? '#10b981' : value >= 50 ? '#f59e0b' : '#f43f5e'
+  const pct = max > 0 ? Math.min(1, value / max) : 0
+  const over = max > 0 && value > max
   return (
-    <svg width="120" height="120" viewBox="0 0 120 120" role="img" aria-label={`Forme ${value} %`}>
-      <circle cx="60" cy="60" r={r} fill="none" stroke="currentColor" className="text-slate-100 dark:text-slate-800" strokeWidth="10" />
+    <svg width="132" height="132" viewBox="0 0 132 132" role="img" aria-label={`${fmt(value, 0)} kcal consommées sur ${fmt(max, 0)}`} className="shrink-0">
+      <circle cx="66" cy="66" r={r} fill="none" stroke="currentColor" strokeOpacity="0.1" strokeWidth="11" />
       <circle
-        cx="60" cy="60" r={r} fill="none" stroke={color} strokeWidth="10" strokeLinecap="round"
-        strokeDasharray={c} strokeDashoffset={c * (1 - value / 100)} transform="rotate(-90 60 60)"
+        cx="66" cy="66" r={r} fill="none" stroke={over ? '#C95B6E' : '#4E7E56'} strokeWidth="11" strokeLinecap="round"
+        strokeDasharray={c} strokeDashoffset={c * (1 - pct)} transform="rotate(-90 66 66)"
       />
-      <text x="60" y="68" textAnchor="middle" fontSize="26" fontWeight="700" className="fill-slate-900 dark:fill-white">{value}%</text>
+      <text x="66" y="68" textAnchor="middle" className="font-editorial" fontSize="30" fill="currentColor">{fmt(value, 0)}</text>
+      <text x="66" y="86" textAnchor="middle" fontSize="11" fill="currentColor" opacity="0.65">/ {fmt(max, 0)} kcal</text>
     </svg>
   )
 }
 
 export default function TodayTab({ goLive, goTab }: { goLive: (id: string) => void; goTab: (t: TabId) => void }) {
   const { db, update } = useDb()
-  const { settings, program } = db
+  const { settings } = db
+  const [checkinOpen, setCheckinOpen] = useState(false)
   const today = todayStr()
   const dark = settings.darkMode
+  const t = settings.targets
   const week = weekOf(today, settings.blockStart)
   const toStart = diffDays(today, settings.blockStart)
   const ended = today > blockEnd(settings.blockStart, settings.blockWeeks)
   const d = dailyOf(db, today)
-  const t = settings.targets
-
-  const todaySession = sessionForDate(db, today)
-  const next = todaySession ? { session: todaySession, date: today } : nextSession(db, addDays(today, 1))
-  const session = todaySession ?? next?.session
-  const alreadyDone = db.logs.some((l) => l.date === today && l.sessionId === todaySession?.id)
-  const live = db.live
 
   const rd = readiness(db, today)
   const totals = dayTotals(db, today)
   const pains = painAlerts(db)
   const declines = declineFlags(db)
-  const rir = targetRir(week)
+  const ws = weekStats(db, today)
+  const charge = acwr(db, today)
+
+  const todaySession = sessionForDate(db, today)
+  const next = todaySession ? { session: todaySession, date: today } : nextSession(db, addDays(today, 1))
+  const checkin = db.checkins[today]
+  // « Check-in du matin fait » = saisie d'AUJOURD'HUI uniquement (la readiness peut s'appuyer sur les calories d'hier).
+  const hasMorning = !!checkin || d.sleep !== undefined || d.fatigue !== undefined
+
+  // ---------- Titre éditorial dynamique ----------
+  const score = rd.score
+  const low = hasMorning && ((d.sleep !== undefined && d.sleep < 6) || (d.fatigue !== undefined && d.fatigue <= 2) || (score !== null && score < 50))
+  let line1: string
+  let line2: string
+  if (!hasMorning) {
+    line1 = 'Nouvelle journée.'
+    line2 = 'Fais ton point en 15 sec.'
+  } else if (score === null) {
+    line1 = 'Point du matin enregistré.'
+    line2 = 'Ajoute ton sommeil pour calculer ta readiness.'
+  } else if (low) {
+    line1 = 'Lève le pied aujourd’hui.'
+    line2 = `Readiness à ${score} %.`
+  } else if (score >= 75) {
+    line1 = 'Tu es prêt pour pousser.'
+    line2 = `Readiness à ${score} %.`
+  } else {
+    line1 = 'Journée solide, reste dans le plan.'
+    line2 = `Readiness à ${score} %.`
+  }
 
   const weekLabel = ended
     ? 'Bloc terminé · bilan à faire'
@@ -107,46 +115,69 @@ export default function TodayTab({ goLive, goTab }: { goLive: (id: string) => vo
       ? `Le bloc démarre ${fmtLong(settings.blockStart)} (dans ${toStart} j)`
       : `Semaine ${week} / ${settings.blockWeeks}`
 
-  const macro = (label: string, val: number, target: number, unit: string, big = false) => {
-    const left = target - val
-    const over = left < 0
-    const tone = over ? 'red' : val / target > 0.9 ? 'green' : 'blue'
-    return (
-      <div key={label} className="rounded-2xl bg-slate-50 p-3.5 ring-1 ring-slate-100 dark:bg-slate-800/60 dark:ring-slate-700/60">
-        <div className="text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">{label}</div>
-        <div className="mt-1 flex items-baseline gap-1.5">
-          <span className={`tabular-nums font-extrabold leading-none tracking-tight ${big ? 'text-4xl' : 'text-3xl'} ${over ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white'}`}>
-            {over ? '+' : ''}{fmt(Math.abs(left), 0)}
-          </span>
-          <span className="text-sm font-semibold text-slate-600 dark:text-slate-300">{unit}</span>
-        </div>
-        <div className={`mt-0.5 text-xs font-medium ${over ? 'text-rose-700 dark:text-rose-300' : 'text-slate-600 dark:text-slate-300'}`}>{over ? 'au-dessus de la cible' : 'restants'}</div>
-        <div className="my-2"><Bar value={val} max={target} tone={tone} /></div>
-        <div className="text-xs tabular-nums text-slate-600 dark:text-slate-300"><b className="text-slate-900 dark:text-white">{fmt(val, 0)}</b> / {fmt(target, 0)} {unit}</div>
-      </div>
-    )
+  // ---------- Données dérivées ----------
+  const sleepWindow = Array.from({ length: 7 }, (_, i) => dailyOf(db, addDays(today, -i)).sleep).filter((x): x is number => typeof x === 'number')
+  const sleepAvg = sleepWindow.length ? sleepWindow.reduce((a, b) => a + b, 0) / sleepWindow.length : null
+  const sleepShown = d.sleep ?? null
+
+  const weekPoints = Array.from({ length: 7 }, (_, i) => {
+    const date = addDays(today, -(6 - i))
+    return { label: initialOf(date), hr: db.checkins[date]?.restingHr ?? null }
+  })
+  const lastPulse = Object.values(db.checkins)
+    .filter((c) => c.restingHr !== undefined || c.hrv !== undefined)
+    .sort((a, b) => b.date.localeCompare(a.date))[0]
+  const hasPulseCurve = weekPoints.some((p) => p.hr !== null)
+
+  const flagged = JOINT_ZONES.filter((z) => db.soreness[z] && db.soreness[z]!.status !== 'ok')
+  const rir = targetRir(week)
+  const maxBar = Math.max(1, ...ws.days.map((x) => Math.max(x.sets, x.plannedSets)))
+  const maxPlanned = Math.max(...ws.days.map((x) => x.plannedSets))
+  const left = {
+    kcal: Math.max(0, t.kcal - totals.kcal), protein: Math.max(0, t.protein - totals.protein),
+    carbs: Math.max(0, t.carbs - totals.carbs), fat: Math.max(0, t.fat - totals.fat),
   }
 
-  const sessionSets = session ? session.exercises.reduce((s, e) => s + e.sets, 0) : 0
-  const focusCount = session ? session.exercises.filter((e) => isFocused(e, program.focus)).length : 0
-  const focusLabel = program.focus.length ? program.focus.join(' · ') : 'Aucun'
+  const goRecovery = () => goTab('recovery')
+  const startSession = () => (todaySession ? goLive(todaySession.id) : next ? goLive(next.session.id) : goTab('live'))
+
+  const quick: { label: string; sub: string; icon: ReactNode; run: () => void }[] = [
+    { label: 'Démarrer Séance Live', sub: db.live ? 'Reprendre la séance en cours' : todaySession ? todaySession.name : next ? `Prochaine : ${next.session.name}` : 'Aucune séance prévue', icon: <Dumbbell size={18} />, run: startSession },
+    { label: 'Check-in matin', sub: hasMorning ? 'Modifier mon point du jour' : '15 secondes', icon: <ClipboardCheck size={18} />, run: () => setCheckinOpen(true) },
+    { label: 'Logger un repas', sub: 'Photo ou saisie rapide', icon: <UtensilsCrossed size={18} />, run: () => goTab('nutrition') },
+    { label: 'Analyser une vidéo', sub: 'Planche de 8 images clés', icon: <Video size={18} />, run: () => goTab('video') },
+  ]
 
   return (
-    <div className="space-y-4">
-      <Banner dark={dark} onToggle={() => update((x) => ({ ...x, settings: { ...x.settings, darkMode: !dark } }))}>
-        <div>
-          <p className={`text-sm ${dark ? 'text-slate-300' : 'text-slate-700 dark:text-slate-300'}`}>{fmtLong(today)}</p>
-          <h1 className="text-2xl font-bold sm:text-3xl">
-            {dark ? 'Bonsoir' : 'Bonjour'} {settings.firstName || 'toi'}
-          </h1>
+    <div className="space-y-5">
+      {/* ---------- En-tête éditorial ---------- */}
+      <header className="relative pt-1">
+        <div className="flex flex-wrap items-center gap-2 pr-12">
+          <span className="text-sm first-letter:uppercase" style={{ color: 'var(--muted)' }}>{fmtLong(today)}</span>
+          <Badge tone="green">{settings.phase}</Badge>
+          <Badge tone="slate">{weekLabel}</Badge>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Badge tone="green" className="!bg-emerald-500/90 !text-white">
-            <Flame size={12} /> {settings.phase}
-          </Badge>
-          <Badge tone="slate" className={dark ? '!bg-white/15 !text-white' : '!bg-white/80 !text-slate-700'}>{weekLabel}</Badge>
-        </div>
-      </Banner>
+        <button
+          onClick={() => update((x) => ({ ...x, settings: { ...x.settings, darkMode: !dark } }))}
+          className="absolute top-0 right-0 flex h-10 w-10 items-center justify-center rounded-full border border-[color:var(--border-soft)] bg-[color:var(--card-light)] text-slate-700 hover:bg-black/5 dark:text-slate-200 dark:hover:bg-white/10"
+          aria-label={dark ? 'Passer en mode jour' : 'Passer en mode nuit'}
+          title={dark ? 'Mode jour' : 'Mode nuit'}
+        >
+          {dark ? <Sun size={18} /> : <Moon size={18} />}
+        </button>
+        <h1 className="font-editorial mt-3 text-[2.9rem] leading-[0.98] sm:text-7xl">
+          {line1}
+          <br />
+          <em className="text-[color:var(--muted)]">{line2}</em>
+        </h1>
+        {!hasMorning && (
+          <div className="mt-4">
+            <Btn variant="primary" className="px-5 py-3 text-base" onClick={() => setCheckinOpen(true)}>
+              <ClipboardCheck size={18} /> Check-in matin <ArrowRight size={16} />
+            </Btn>
+          </div>
+        )}
+      </header>
 
       {(pains.some((p) => p.twice) || declines.length >= 2) && (
         <div className="space-y-2">
@@ -163,127 +194,254 @@ export default function TodayTab({ goLive, goTab }: { goLive: (id: string) => vo
         </div>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        {/* Séance du jour */}
-        <Card title={todaySession ? 'Séance du jour' : 'Jour de repos'} icon={<Play size={16} className="text-emerald-600" />}>
-          {session ? (
-            <>
-              {!todaySession && next && (
-                <p className="mb-2 text-sm text-slate-600 dark:text-slate-400">Prochaine séance : {fmtLong(next.date)}</p>
+      {/* ---------- Grille asymétrique 3 colonnes ---------- */}
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)_minmax(0,1.04fr)]">
+        {/* Colonne gauche */}
+        <div className="flex flex-col gap-4">
+          <section className="card-paper p-5" aria-label="Volume hebdomadaire">
+            <div className="flex items-start justify-between gap-2">
+              <h2 className="font-editorial text-[1.35rem] leading-tight">Volume hebdo</h2>
+              <Badge>RIR cible {rir.label}</Badge>
+            </div>
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="font-editorial text-6xl leading-none">{ws.sets}</span>
+              <span className="text-base" style={{ color: 'var(--muted)' }}>/ {ws.plannedSets} séries dures</span>
+            </div>
+            <div className="relative mt-6 flex h-[84px] items-end gap-1.5" role="img" aria-label={`${ws.sets} séries dures réalisées sur ${ws.plannedSets} prévues cette semaine`}>
+              {ws.plannedSets > 0 && (
+                <div className="pointer-events-none absolute right-0 left-0 border-t border-dashed border-[#D48436]" style={{ bottom: `${(maxPlanned / maxBar) * 100}%` }} aria-hidden="true">
+                  <span className="absolute -top-4 right-0 text-[10px] font-medium text-[color:var(--tx-amber)]">objectif</span>
+                </div>
               )}
-              <div className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">{session.name}</div>
-              <div className="mt-1 flex flex-wrap gap-1.5">
-                <Badge>{session.exercises.length} exercices</Badge>
-                <Badge>{sessionSets} séries dures</Badge>
-                <Badge tone="blue">RIR cible {rir.label}</Badge>
-                <Badge tone={focusCount ? 'amber' : 'slate'}>Focus : {focusLabel}{focusCount ? ` · ${focusCount} exo` : ''}</Badge>
+              {ws.days.map((x, i) => {
+                const isToday = x.date === today
+                return (
+                  <div key={x.date} className="relative flex h-full flex-1 flex-col justify-end">
+                    {x.plannedSets > 0 && <div className="absolute right-0 bottom-0 left-0 rounded-md border border-[color:var(--border-soft)] bg-black/[0.04] dark:bg-white/[0.06]" style={{ height: `${(x.plannedSets / maxBar) * 100}%` }} />}
+                    {x.sets > 0 && <div className="relative rounded-md bg-[#4E7E56]" style={{ height: `${Math.max(6, (x.sets / maxBar) * 100)}%` }} />}
+                    <span aria-hidden="true" className={`absolute -bottom-5 left-0 w-full text-center text-[11px] ${isToday ? 'font-bold' : ''}`} style={isToday ? undefined : { color: 'var(--muted)' }}>{DAY_INITIALS[i]}</span>
+                  </div>
+                )
+              })}
+            </div>
+            <div className="mt-8 flex items-center justify-between text-xs" style={{ color: 'var(--muted)' }}>
+              <span>Tonnage : <b className="text-[color:var(--ink)]">{fmt(ws.tonnage, 0)} kg</b></span>
+              <span>{ws.plannedSets === 0 ? 'Aucune séance prévue' : `${Math.round((ws.sets / ws.plannedSets) * 100)} % de l’objectif`}</span>
+            </div>
+          </section>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 lg:grid-cols-1">
+            <section className="tint-sage p-4" aria-label="Charge et séances">
+              <div className="text-xs font-semibold tracking-wide uppercase" style={{ color: 'var(--muted)' }}>Charge / Séances</div>
+              <div className="mt-1 flex items-baseline gap-2">
+                <span className="font-editorial text-4xl leading-none">{ws.doneSessions}<span className="text-2xl"> / {ws.plannedSessions}</span></span>
+                <span className="text-sm" style={{ color: 'var(--muted)' }}>séances</span>
               </div>
-              <ul className="mt-3 space-y-1 text-sm text-slate-600 dark:text-slate-300">
-                {session.exercises.slice(0, 4).map((e) => (
-                  <li key={e.id} className="flex items-center justify-between">
-                    <span className="truncate font-medium text-slate-800 dark:text-slate-100">{e.name}</span>
-                    <span className="ml-2 shrink-0 text-sm font-bold tabular-nums text-slate-900 dark:text-white">{e.sets} × {e.repMin}–{e.repMax}</span>
+              <div className="mt-1 text-xs" style={{ color: 'var(--muted)' }}>
+                {charge.ratio !== null ? <>Charge 7 j / 28 j : <b className="text-[color:var(--ink)]">{fmt(charge.ratio, 2)}</b> · {charge.label}</> : charge.label}
+              </div>
+            </section>
+
+            <section className="tint-amber p-4" aria-label="Sommeil">
+              <div className="text-xs font-semibold tracking-wide uppercase" style={{ color: 'var(--muted)' }}>Sommeil</div>
+              {sleepShown !== null ? (
+                <>
+                  <div className="mt-1 flex items-baseline gap-2">
+                    <span className="font-editorial text-4xl leading-none">{fmt(sleepShown, 2)}<span className="text-2xl"> h</span></span>
+                    <span className="text-sm" style={{ color: 'var(--muted)' }}>cible {t.sleep} h</span>
+                  </div>
+                  <div className="mt-2"><MiniBar value={sleepShown} max={t.sleep} color="#D48436" /></div>
+                  {sleepAvg !== null && sleepWindow.length >= 2 && <div className="mt-1 text-xs" style={{ color: 'var(--muted)' }}>Moyenne 7 jours : {fmt(sleepAvg, 1)} h</div>}
+                </>
+              ) : (
+                <>
+                  <div className="mt-1 text-sm">Pas encore saisi cette nuit.</div>
+                  <button onClick={() => setCheckinOpen(true)} className="mt-1 text-xs font-semibold underline underline-offset-2">Renseigner mon sommeil</button>
+                  {sleepAvg !== null && <div className="mt-1 text-xs" style={{ color: 'var(--muted)' }}>Moyenne 7 jours : {fmt(sleepAvg, 1)} h</div>}
+                </>
+              )}
+            </section>
+
+            <section className="tint-rose p-4" aria-label="Statut de récupération">
+              <div className="text-xs font-semibold tracking-wide uppercase" style={{ color: 'var(--muted)' }}>Statut Récup</div>
+              {pains.length > 0 ? (
+                <>
+                  <div className="mt-1 text-lg leading-snug font-semibold">Douleur signalée</div>
+                  <div className="mt-0.5 text-xs" style={{ color: 'var(--muted)' }}>{pains.slice(0, 2).map((p) => p.name).join(', ')}</div>
+                </>
+              ) : flagged.length > 0 ? (
+                <>
+                  <div className="mt-1 text-lg leading-snug font-semibold">{flagged.length} zone{flagged.length > 1 ? 's' : ''} à surveiller</div>
+                  <div className="mt-0.5 text-xs" style={{ color: 'var(--muted)' }}>{flagged.slice(0, 3).map((z) => ZONE_LABEL[z]).join(', ')}</div>
+                </>
+              ) : (
+                <>
+                  <div className="mt-1 text-lg leading-snug font-semibold">{charge.ratio !== null ? charge.label : 'Aucun signal pour l’instant'}</div>
+                  <div className="mt-0.5 text-xs" style={{ color: 'var(--muted)' }}>
+                    {charge.ratio !== null ? 'Basé sur ton tonnage des 4 dernières semaines.' : 'Les alertes apparaissent avec tes séances et tes douleurs signalées.'}
+                  </div>
+                </>
+              )}
+            </section>
+          </div>
+        </div>
+
+        {/* Colonne centrale : Readiness */}
+        <section
+          role="link"
+          tabIndex={0}
+          onClick={goRecovery}
+          onKeyDown={onKey(goRecovery)}
+          aria-label="Readiness — ouvrir Corps et Récup"
+          className="card-forest card-click flex flex-col p-6 lg:min-h-[520px]"
+        >
+          <div className="flex items-center justify-between">
+            <h2 className="font-editorial text-[1.35rem] leading-tight">Readiness</h2>
+            <HeartPulse size={18} style={{ color: 'var(--accent)' }} aria-hidden="true" />
+          </div>
+          <div className="mt-6">
+            {score !== null ? (
+              <div className="font-editorial text-[7.5rem] leading-[0.85] sm:text-[9rem]">{score}<span className="text-6xl sm:text-7xl"> %</span></div>
+            ) : (
+              <div className="font-editorial text-[7.5rem] leading-[0.85] opacity-40 sm:text-[9rem]">—</div>
+            )}
+            <div className="mt-5 h-2 w-full overflow-hidden rounded-full bg-white/15" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={score ?? 0} aria-label="Readiness">
+              <div className="h-full rounded-full bg-[#74A87F] transition-all" style={{ width: `${score ?? 0}%` }} />
+            </div>
+            <p className="mt-3 text-sm" style={{ color: 'var(--muted)' }}>
+              {score === null ? 'Renseigne ta nuit et ta forme pour calculer ta readiness.' : score >= 75 ? 'Prêt à performer.' : score >= 50 ? 'Forme correcte.' : 'Récupération prioritaire.'}
+            </p>
+            {score === null && (
+              <Btn
+                className="mt-3 !bg-[#F4F1EA] !text-[#1C3426] hover:!bg-white"
+                onClick={(e) => { e.stopPropagation(); setCheckinOpen(true) }}
+              >
+                <ClipboardCheck size={16} /> Check-in matin
+              </Btn>
+            )}
+          </div>
+
+          <dl className="mt-auto space-y-4 border-t border-white/10 pt-6">
+            <div>
+              <div className="flex items-baseline justify-between text-sm"><dt style={{ color: 'var(--muted)' }}>Sommeil</dt><dd className="font-semibold tabular-nums">{d.sleep !== undefined ? `${fmt(d.sleep, 2)} h` : '—'}</dd></div>
+              <div className="mt-1.5"><MiniBar value={d.sleep ?? 0} max={t.sleep} color="#74A87F" track="rgba(255,255,255,0.14)" /></div>
+            </div>
+            <div>
+              <div className="flex items-baseline justify-between text-sm"><dt style={{ color: 'var(--muted)' }}>Récupération / ACWR</dt><dd className="font-semibold tabular-nums">{charge.ratio !== null ? `${fmt(charge.ratio, 2)} · ${charge.label}` : '—'}</dd></div>
+              <div className="mt-1.5"><MiniBar value={charge.ratio !== null ? Math.min(charge.ratio, 1.5) : 0} max={1.5} color="#74A87F" track="rgba(255,255,255,0.14)" /></div>
+              {charge.ratio === null && <div className="mt-1 text-xs" style={{ color: 'var(--muted)' }}>{charge.label} (4 semaines de séances nécessaires)</div>}
+            </div>
+            <div>
+              <div className="flex items-baseline justify-between text-sm"><dt style={{ color: 'var(--muted)' }}>Nutrition / Hydratation</dt><dd className="font-semibold tabular-nums">{fmt(totals.kcal, 0)} kcal · {fmt(d.water ?? 0, 1)} L</dd></div>
+              <div className="mt-1.5"><MiniBar value={totals.kcal} max={t.kcal} color="#74A87F" track="rgba(255,255,255,0.14)" /></div>
+            </div>
+          </dl>
+          <button
+            onClick={(e) => { e.stopPropagation(); goRecovery() }}
+            className="mt-6 inline-flex items-center gap-1.5 self-start rounded-full bg-white/10 px-3.5 py-2 text-sm font-medium hover:bg-white/20"
+          >
+            Ouvrir Corps &amp; Récup <ArrowRight size={14} />
+          </button>
+        </section>
+
+        {/* Colonne droite */}
+        <div className="flex flex-col gap-4">
+          <section className="card-paper cream p-5" aria-label="Daily Fueling">
+            <div className="flex items-center justify-between">
+              <h2 className="font-editorial text-[1.35rem] leading-tight">Daily Fueling</h2>
+              <Btn variant="ghost" className="!px-2.5 !py-1.5" onClick={() => goTab('nutrition')}>Ajouter un repas</Btn>
+            </div>
+            <div className="mt-3 flex items-center gap-4">
+              <FuelRing value={totals.kcal} max={t.kcal} />
+              <ul className="min-w-0 flex-1 space-y-3 text-sm">
+                {([['P', 'Protéines', totals.protein, t.protein], ['G', 'Glucides', totals.carbs, t.carbs], ['L', 'Lipides', totals.fat, t.fat]] as const).map(([k, name, v, target]) => (
+                  <li key={k} title={name}>
+                    <div className="flex items-baseline justify-between"><span className="font-semibold">{k}</span><span className="text-xs tabular-nums" style={{ color: 'var(--muted)' }}><b className="text-[color:var(--ink)]">{fmt(v, 0)}</b> / {fmt(target, 0)} g</span></div>
+                    <div className="mt-1"><MiniBar value={v} max={target} color={v > target ? '#C95B6E' : '#4E7E56'} /></div>
                   </li>
                 ))}
-                {session.exercises.length > 4 && <li className="text-xs text-slate-500 dark:text-slate-400">+ {session.exercises.length - 4} autres exercices</li>}
               </ul>
-              <div className="mt-4 flex items-center gap-2">
-                <Btn variant="primary" className="flex-1 py-3 text-base" onClick={() => goLive(session.id)}>
-                  <Play size={16} />
-                  {live ? 'Reprendre la séance' : alreadyDone ? 'Refaire la séance' : 'Démarrer'}
+            </div>
+            <div className="mt-4 rounded-2xl bg-[#1C3426]/[0.07] px-3.5 py-2.5 text-sm dark:bg-white/[0.06]">
+              {totals.kcal > t.kcal ? (
+                <><b>Cible dépassée</b> de {fmt(totals.kcal - t.kcal, 0)} kcal.</>
+              ) : (
+                <><b>Reste pour aujourd’hui :</b> {fmt(left.kcal, 0)} kcal · P {fmt(left.protein, 0)} g · G {fmt(left.carbs, 0)} g · L {fmt(left.fat, 0)} g</>
+              )}
+            </div>
+          </section>
+
+          <section className="card-wine flex-1 p-5" aria-label="Pouls et HRV">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-editorial text-[1.35rem] leading-tight">Pouls &amp; HRV</h2>
+              {lastPulse && <SourceBadge source={lastPulse.sources?.restingHr ?? lastPulse.sources?.hrv ?? lastPulse.source} />}
+            </div>
+            {lastPulse ? (
+              <>
+                <div className="mt-2 flex items-baseline gap-5">
+                  <div>
+                    <span className="font-editorial text-5xl leading-none">{lastPulse.restingHr !== undefined ? fmt(lastPulse.restingHr, 0) : '—'}</span>
+                    <span className="ml-1 text-sm" style={{ color: 'var(--muted)' }}>bpm repos</span>
+                  </div>
+                  <div>
+                    <span className="font-editorial text-5xl leading-none">{lastPulse.hrv !== undefined ? fmt(lastPulse.hrv, 0) : '—'}</span>
+                    <span className="ml-1 text-sm" style={{ color: 'var(--muted)' }}>ms HRV</span>
+                  </div>
+                </div>
+                <div className="mt-1 text-xs" style={{ color: 'var(--muted)' }}>Dernier relevé : {fmtLong(lastPulse.date)}</div>
+                {hasPulseCurve ? (
+                  <div className="mt-3 h-16 w-full" aria-label="Pouls de repos sur 7 jours" role="img">
+                    <ResponsiveContainer>
+                      <LineChart data={weekPoints} margin={{ top: 6, right: 6, bottom: 0, left: 6 }}>
+                        <XAxis dataKey="label" tick={{ fontSize: 10, fill: 'rgba(251,245,247,0.6)' }} axisLine={false} tickLine={false} interval={0} />
+                        <YAxis hide domain={['dataMin - 3', 'dataMax + 3']} />
+                        <Line type="monotone" dataKey="hr" stroke="#E07C93" strokeWidth={2.5} dot={{ r: 3, fill: '#E07C93', strokeWidth: 0 }} connectNulls isAnimationActive={false} />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
+                ) : (
+                  <p className="mt-3 text-xs" style={{ color: 'var(--muted)' }}>Aucun pouls de repos sur les 7 derniers jours.</p>
+                )}
+              </>
+            ) : (
+              <div className="mt-3">
+                <p className="text-sm" style={{ color: 'var(--muted)' }}>Aucun relevé pour l’instant. Ton pouls de repos et ta HRV s’affichent ici dès ton premier check-in : rien n’est estimé à ta place.</p>
+                <Btn className="mt-3 !bg-white/10 !text-[#FBF5F7] hover:!bg-white/20" onClick={() => setCheckinOpen(true)}>
+                  <ClipboardCheck size={16} /> Faire mon check-in
                 </Btn>
               </div>
-              {alreadyDone && <p className="mt-2 text-xs text-emerald-600">Séance déjà enregistrée aujourd’hui — bravo.</p>}
-            </>
-          ) : (
-            <p className="text-sm text-slate-600 dark:text-slate-400">Aucune séance prévue. Profite de la récupération.</p>
-          )}
-        </Card>
-
-        {/* Forme du jour (Readiness) */}
-        <Card title="Forme du jour">
-          <div className="flex items-center gap-4">
-            {rd.score !== null ? <Ring value={rd.score} /> : (
-              <div className="flex h-[120px] w-[120px] items-center justify-center rounded-full border-8 border-slate-100 text-sm text-slate-500 dark:text-slate-400 dark:border-slate-800">—</div>
             )}
-            <div className="min-w-0 flex-1 text-sm">
-              <div className="font-semibold">
-                {rd.score === null ? 'Renseigne ta nuit pour calculer ta forme' : rd.score >= 75 ? 'Prêt à performer' : rd.score >= 50 ? 'Forme correcte' : 'Récupération prioritaire'}
-              </div>
-              <ul className="mt-1 space-y-0.5 text-xs text-slate-500 dark:text-slate-400">
-                {rd.parts.map((p) => (
-                  <li key={p.label} className="flex justify-between gap-2"><span>{p.label}</span><span>{p.detail}</span></li>
-                ))}
-              </ul>
-            </div>
-          </div>
-          <div className="mt-4 grid grid-cols-[1fr_auto] items-end gap-3">
-            <div>
-              <div className="mb-1 text-xs font-medium text-slate-600 dark:text-slate-400">Comment te sens-tu ? (1 = épuisé · 5 = en forme)</div>
-              <div className="flex gap-1.5">
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <button
-                    key={n}
-                    onClick={() => update((x) => patchDaily(x, today, { fatigue: n }))}
-                    className={`h-9 flex-1 rounded-xl text-sm font-semibold transition ${
-                      d.fatigue === n ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
-                    }`}
-                  >
-                    {n}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="w-24">
-              <div className="mb-1 text-xs font-medium text-slate-600 dark:text-slate-400">Sommeil (h)</div>
-              <NumField value={d.sleep} step={0.25} placeholder="7,5" onCommit={(v) => update((x) => patchDaily(x, today, { sleep: v }))} />
-            </div>
-          </div>
-          <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">Score calculé avec le sommeil, ta forme ressentie, l’hydratation et la tenue des calories (hier si aujourd’hui est vide).</p>
-        </Card>
-
-        {/* Macros restantes */}
-        <Card title="Il te reste aujourd’hui" action={<Btn variant="ghost" onClick={() => goTab('nutrition')}>Ajouter un repas</Btn>}>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="col-span-2">{macro('Calories', totals.kcal, t.kcal, 'kcal', true)}</div>
-            {macro('Protéines', totals.protein, t.protein, 'g')}
-            {macro('Glucides', totals.carbs, t.carbs, 'g')}
-            <div className="col-span-2">{macro('Lipides', totals.fat, t.fat, 'g')}</div>
-          </div>
-        </Card>
-
-        {/* Eau & pas */}
-        <div className="grid content-start gap-4">
-          <Card title="Eau" icon={<Droplets size={16} className="text-sky-500" />}>
-            <div className="tabular-nums text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white">{fmt(d.water ?? 0, 2)} <span className="text-base font-medium text-slate-500 dark:text-slate-400">/ {fmt(t.water)} L</span></div>
-            <div className="my-2"><Bar value={d.water ?? 0} max={t.water} tone="blue" /></div>
-            <div className="flex gap-2">
-              <Btn onClick={() => update((x) => patchDaily(x, today, { water: Math.max(0, Math.round(((d.water ?? 0) - 0.25) * 100) / 100) }))} aria-label="Moins 25 cl"><Minus size={16} /></Btn>
-              <Btn className="flex-1" onClick={() => update((x) => patchDaily(x, today, { water: Math.round(((d.water ?? 0) + 0.25) * 100) / 100 }))}><Plus size={16} /> 25 cl</Btn>
-              <Btn onClick={() => update((x) => patchDaily(x, today, { water: Math.round(((d.water ?? 0) + 0.5) * 100) / 100 }))}>+50 cl</Btn>
-            </div>
-            <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">Repère simple : urines jaune pâle.</p>
-          </Card>
-          <Card title="Pas" icon={<Footprints size={16} className="text-emerald-600" />}>
-            <div className="tabular-nums text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white">{fmt(d.steps ?? 0, 0)} <span className="text-base font-medium text-slate-500 dark:text-slate-400">/ {fmt(stepsTarget(db, today), 0)}</span></div>
-            <div className="my-2"><Bar value={d.steps ?? 0} max={stepsTarget(db, today)} /></div>
-            <div className="flex gap-2">
-              <Btn onClick={() => update((x) => patchDaily(x, today, { steps: Math.max(0, (d.steps ?? 0) - 1000) }))}><Minus size={16} /></Btn>
-              <Btn className="flex-1" onClick={() => update((x) => patchDaily(x, today, { steps: (d.steps ?? 0) + 1000 }))}><Plus size={16} /> 1 000</Btn>
-              <div className="w-24"><NumField value={d.steps} placeholder="Total" onCommit={(v) => update((x) => patchDaily(x, today, { steps: v === undefined ? undefined : Math.max(0, Math.round(v)) }))} /></div>
-            </div>
-          </Card>
+          </section>
         </div>
       </div>
 
+      {/* ---------- Accès rapide ---------- */}
+      <section aria-label="Accès rapide">
+        <h2 className="font-editorial mb-2 text-[1.35rem] leading-tight">Accès rapide</h2>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {quick.map((q, i) => (
+            <button
+              key={q.label}
+              onClick={q.run}
+              className={`card-paper flex items-center gap-3 p-4 text-left ${i === 0 ? '!border-transparent !bg-[#1C3426] !text-[#F4F1EA] hover:!bg-[#244433]' : ''}`}
+            >
+              <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${i === 0 ? 'bg-white/15' : 'bg-[#1C3426]/10 text-[#1C3426] dark:bg-white/10 dark:text-[#74A87F]'}`}>{q.icon}</span>
+              <span className="min-w-0">
+                <span className="block text-sm leading-tight font-semibold">{q.label}</span>
+                <span className="mt-0.5 block truncate text-xs opacity-70">{q.sub}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      </section>
+
       {db.logs.length === 0 && (
         <Alert tone="blue">
-          <div className="flex items-start gap-2">
-            <TriangleAlert size={16} className="mt-0.5 shrink-0" />
-            <span>Premier lancement : tes données de départ viennent de ton profil. Prends ta pesée du matin dans <b>Récup & Cardio</b> et tes mensurations dans <b>Carnet Physique</b>.</span>
-          </div>
+          Premier lancement : tes objectifs viennent de ton profil. Prends ta pesée du matin dans <b>Corps &amp; Récup</b> et tes mensurations dans <b>Photos</b>.
         </Alert>
       )}
+
+      {checkinOpen && <CheckinModal open onClose={() => setCheckinOpen(false)} />}
     </div>
   )
 }

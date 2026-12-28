@@ -2,11 +2,14 @@ import { useState } from 'react'
 import { ClipboardCopy, FileText, TrendingUp, TriangleAlert } from 'lucide-react'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { ChartTip } from '../components/ChartTip'
-import type { Db, Measure } from '../types'
+import type { DataSource, Db, Measure } from '../types'
+import { JOINT_ZONES } from '../types'
+import { ZONE_LABEL, checkinSource, sourcesIn } from '../lib/recovery'
+import { METHOD_LABEL } from '../components/ScanModal'
 import { useDb } from '../lib/store'
 import { addDays, fmtFull, fmtLong, fmtShort, range, todayStr } from '../lib/dates'
 import {
-  activeSessions, avg, avgWeight, bestE1rm, dailyOf, dayTotals, fmt, hasMeals, logsSorted, metricDone, periodMacros, stepsTarget, targetRir, weekOf,
+  acwr, activeSessions, avg, avgWeight, bestE1rm, dailyOf, dayTotals, fmt, hasMeals, logsSorted, metricDone, periodMacros, readiness, stepsTarget, targetRir, weekOf,
 } from '../lib/calc'
 import { Alert, Badge, Card, CopyButton, Empty, Field, PageTitle, inputCls } from '../components/ui'
 
@@ -14,6 +17,8 @@ const MEASURE_FIELDS: { key: keyof Omit<Measure, 'date'>; label: string }[] = [
   { key: 'waist', label: 'Taille' }, { key: 'chest', label: 'Poitrine' }, { key: 'shoulders', label: 'Épaules' },
   { key: 'armL', label: 'Bras G' }, { key: 'armR', label: 'Bras D' }, { key: 'thighL', label: 'Cuisse G' }, { key: 'thighR', label: 'Cuisse D' },
 ]
+
+const SOURCE_TEXT: Record<DataSource, string> = { saisi: 'saisi', importe: 'importé', estime: 'estimé' }
 
 const plannedPerWeek = (db: Db) => activeSessions(db).reduce((s, x) => s + x.weekdays.length, 0)
 
@@ -104,8 +109,37 @@ function buildCheckin(db: Db, today: string): string {
     L.push(`- Jours protéines ≥ 90 % de la cible : ${days.filter((d) => metricDone.proteines(db, d)).length}/7`)
   } else L.push('- Aucun repas saisi.')
   L.push('')
+  L.push('## Readiness, charge et biométrie')
+  const scores = days.map((d) => readiness(db, d).score).filter((x): x is number => x !== null)
+  L.push(`- Readiness moyen (estimé) : ${scores.length ? `${fmt(avg(scores), 0)} / 100 sur ${scores.length}/7 jours renseignés` : 'non calculable (ni sommeil ni énergie saisis)'}`)
+  const load = acwr(db, today)
+  L.push(`- Ratio de charge ACWR (calculé depuis les séances) : ${load.ratio === null ? 'pas assez d’historique (4 semaines nécessaires)' : `${fmt(load.ratio, 2)} · ${load.label}`}`)
+  for (const [key, label, unit] of [['hrv', 'HRV', 'ms'], ['restingHr', 'Pouls au repos', 'bpm']] as const) {
+    const vals = days.map((d) => db.checkins[d]?.[key]).filter((x): x is number => x !== undefined)
+    const src = sourcesIn(days.map((d) => checkinSource(db, d, key))).map((s) => SOURCE_TEXT[s]).join(' et ')
+    L.push(`- ${label}, moyenne 7 j : ${vals.length ? `${fmt(avg(vals), 0)} ${unit} (${vals.length} mesure(s), ${src})` : 'non renseigné'}`)
+  }
+  const scans = [...db.bodyScans].filter((s) => s.date <= today).sort((a, b) => a.date.localeCompare(b.date))
+  for (const [key, label, unit] of [['bodyFatPct', 'Masse grasse', '%'], ['leanMassKg', 'Masse maigre', 'kg']] as const) {
+    const list = scans.filter((s) => s[key] !== undefined)
+    const last = list[list.length - 1]
+    if (!last) {
+      L.push(`- ${label} : aucun scan`)
+      continue
+    }
+    const prev = list.slice(0, -1).filter((s) => s.method === last.method).pop()
+    const how = [last.method ? METHOD_LABEL[last.method] : null, SOURCE_TEXT[last.source]].filter(Boolean).join(', ')
+    L.push(`- ${label} : ${fmt(last[key], 1)} ${unit} le ${fmtShort(last.date)} (${how})${prev ? ` · ${signed(last[key]! - prev[key]!, 1, unit === '%' ? ' pt' : ` ${unit}`)} depuis le ${fmtShort(prev.date)}` : ''}`)
+  }
+  const zones = JOINT_ZONES.flatMap((z) => {
+    const s = db.soreness[z]
+    return s && s.status !== 'ok' ? [`${ZONE_LABEL[z]} : ${s.status} (depuis le ${fmtShort(s.date)})`] : []
+  })
+  L.push(`- Zones articulaires en tension ou douleur : ${zones.join(' ; ') || 'aucune signalée'}`)
+  L.push('')
   L.push('## Alertes douleur')
   const pains = logs.flatMap((l) => l.exercises.filter((e) => e.sets.some((s) => s.pain)).map((e) => `${e.name} (${fmtShort(l.date)})`))
+  for (const z of JOINT_ZONES) if (db.soreness[z]?.status === 'douleur') pains.push(`${ZONE_LABEL[z]} (zone articulaire)`)
   L.push(pains.length ? pains.map((p) => `- ⚠ ${p}`).join('\n') : '- Aucune douleur signalée.')
   L.push('')
   L.push('## Question de la semaine')
@@ -265,7 +299,7 @@ export default function ReportTab() {
         action={
           <div className="flex gap-1">
             {windows.map((s) => (
-              <button key={s} onClick={() => setWinStart(s)} className={`rounded-full px-3 py-1 text-xs font-medium ${winStart === s ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}`}>
+              <button key={s} onClick={() => setWinStart(s)} className={`rounded-full px-3 py-1 text-xs font-medium ${winStart === s ? 'bg-[#1C3426] text-[#F4F1EA] dark:bg-[#74A87F] dark:text-[#10170F]' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}`}>
                 S{s}–{Math.min(s + 3, settings.blockWeeks)}
               </button>
             ))}

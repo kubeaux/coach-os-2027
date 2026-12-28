@@ -224,7 +224,7 @@ export default function BodyTab() {
           {dates.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {dates.map((d) => (
-                <button key={d} onClick={() => setDate(d)} className={`rounded-full px-3 py-1 text-xs font-medium ${d === date ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}`}>{fmtShort(d)}</button>
+                <button key={d} onClick={() => setDate(d)} className={`rounded-full px-3 py-1 text-xs font-medium ${d === date ? 'bg-[#1C3426] text-[#F4F1EA] dark:bg-[#74A87F] dark:text-[#10170F]' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}`}>{fmtShort(d)}</button>
               ))}
             </div>
           )}

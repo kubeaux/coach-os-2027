@@ -18,10 +18,10 @@ export function Card({
   action?: ReactNode
 }) {
   return (
-    <section className={`rounded-3xl border border-slate-100 bg-white p-4 shadow-sm sm:p-5 dark:border-slate-800 dark:bg-slate-900 ${className}`}>
+    <section className={`card-paper p-4 sm:p-5 ${className}`}>
       {(title || action) && (
-        <header className="mb-3 flex items-center justify-between gap-2">
-          <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900 dark:text-slate-50">
+        <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-editorial flex items-center gap-2 text-[1.35rem] leading-tight text-slate-900 dark:text-slate-50">
             {icon}
             {title}
           </h2>
@@ -35,7 +35,7 @@ export function Card({
 
 type Variant = 'primary' | 'soft' | 'ghost' | 'danger'
 const variants: Record<Variant, string> = {
-  primary: 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm',
+  primary: 'bg-[#1C3426] text-[#F4F1EA] hover:bg-[#244433] dark:bg-[#74A87F] dark:text-[#10170F] dark:hover:bg-[#86B690]',
   soft: 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700',
   ghost: 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800',
   danger: 'bg-rose-50 text-rose-700 hover:bg-rose-100 dark:bg-rose-950 dark:text-rose-300 dark:hover:bg-rose-900',
@@ -209,8 +209,8 @@ export function Alert({ tone = 'amber', children, className = '' }: { tone?: 'am
 export function PageTitle({ title, subtitle }: { title: string; subtitle?: string }) {
   return (
     <div className="mb-4">
-      <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-50">{title}</h1>
-      {subtitle && <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">{subtitle}</p>}
+      <h1 className="font-editorial text-4xl leading-none text-slate-900 sm:text-[2.6rem] dark:text-slate-50">{title}</h1>
+      {subtitle && <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">{subtitle}</p>}
     </div>
   )
 }
@@ -242,6 +242,7 @@ export function CopyButton({ getText, label, doneLabel = 'Copié !', variant = '
   return (
     <Btn
       variant={variant}
+      className="max-w-full !whitespace-normal text-left"
       onClick={async () => {
         const ok = await copyText(getText())
         setState(ok ? 'ok' : 'ko')

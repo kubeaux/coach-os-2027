@@ -69,7 +69,7 @@ function RestBar({ timer }: { timer: RestTimer }) {
   const pct = timer.total > 0 ? Math.min(100, (timer.remaining / timer.total) * 100) : 0
   const state = timer.finished ? 'done' : timer.running ? 'run' : 'idle'
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(4.1rem+env(safe-area-inset-bottom))] z-40 px-3 md:bottom-4 md:left-60 md:px-8">
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-40 px-3 sm:px-8">
       <div
         className={`pointer-events-auto mx-auto max-w-3xl overflow-hidden rounded-3xl p-3 shadow-2xl ring-1 transition-colors ${
           state === 'done'
@@ -367,7 +367,7 @@ export default function LiveTab({ request, clearRequest, timer }: { request: str
                     <button
                       key={r}
                       onClick={() => patchDraft(log, tpl, { rir: r })}
-                      className={`h-10 rounded-xl text-sm font-semibold transition ${dr.rir === r ? 'bg-emerald-600 text-white' : 'bg-white text-slate-600 shadow-sm dark:bg-slate-800 dark:text-slate-300'}`}
+                      className={`h-10 rounded-xl text-sm font-semibold transition ${dr.rir === r ? 'bg-[#1C3426] text-[#F4F1EA] dark:bg-[#74A87F] dark:text-[#10170F]' : 'bg-white text-slate-600 shadow-sm dark:bg-slate-800 dark:text-slate-300'}`}
                     >
                       {r === 4 ? '4+' : r}
                     </button>

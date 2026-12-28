@@ -23,6 +23,11 @@ export interface Settings {
   darkMode: boolean
   deleteOriginalAfterExtraction: boolean
   targets: Targets
+  /** Image de la carte héros « Entraînement » (URL sous /uploads/photos/), facultative. */
+  heroImage?: string
+  /** Le catalogue de recettes de départ a déjà été proposé (évite de le recréer après suppression). */
+  recipesSeeded?: boolean
+  zones?: LoadZones
 }
 
 export interface ExerciseTpl {
@@ -105,6 +110,12 @@ export interface MealEntry {
   carbs: number
   fat: number
   photo?: string
+  /** Créneau (V2) : absent sur les repas saisis avant la V2. */
+  slot?: MealSlot
+  /** Heure de saisie « HH:MM » (V2). */
+  time?: string
+  /** Recette du catalogue dont vient ce repas (V2). */
+  recipeId?: string
 }
 
 export interface MealTpl {
@@ -132,6 +143,25 @@ export interface DailyEntry {
   /** Forme ressentie : 1 (épuisé) à 5 (en pleine forme) */
   fatigue?: number
   cardio?: CardioEntry[]
+  /** Routines de mobilité / échauffement cochées ce jour-là (identifiants). */
+  mobility?: string[]
+  /** Provenance champ par champ ; absent = saisi à la main. */
+  sources?: Partial<Record<DailySourced, DataSource>>
+}
+
+export type DailySourced = 'weight' | 'sleep' | 'steps' | 'water'
+export type CheckinSourced = 'restingHr' | 'hrv' | 'stress' | 'morningEnergy' | 'sleepQuality'
+export type ScanMethod = 'balance' | 'pince' | 'dexa' | 'estime'
+export interface Zone {
+  min: number
+  max: number
+}
+/** Zones cibles hebdomadaires de l'équilibre 4 semaines. */
+export interface LoadZones {
+  hyper: Zone
+  focus: Zone
+  endurance: Zone
+  intense: Zone
 }
 
 export interface Measure {
@@ -177,6 +207,100 @@ export interface VideoEntry {
   analyses: VideoAnalysis[]
 }
 
+// ---------- V2 « Athlete OS » : nouvelles clés (toutes optionnelles côté saisie, jamais pré-remplies avec des données inventées) ----------
+
+/** Origine d'une donnée physiologique : affichée en mini-badge « Saisi / Importé / Estimé ». */
+export type DataSource = 'saisi' | 'importe' | 'estime'
+
+/** Check-in biométrique du jour (15 secondes). Toute valeur absente = non renseignée. */
+export interface Checkin {
+  date: string
+  restingHr?: number
+  hrv?: number
+  /** 1 (très mauvaise nuit) à 5 (excellente) */
+  sleepQuality?: number
+  /** Provenance champ par champ ; à défaut, `source` s'applique. */
+  sources?: Partial<Record<CheckinSourced, DataSource>>
+  /** 1 (très calme) à 5 (très stressé) */
+  stress?: number
+  /** 1 (vidé) à 5 (plein d'énergie) */
+  morningEnergy?: number
+  /** Charge perçue de la veille, 1 à 5 */
+  perceivedLoad?: number
+  /** Batterie corporelle perçue, 0 à 100 */
+  battery?: number
+  /** Humeur, 1 à 5 */
+  mood?: number
+  notes?: string
+  source: DataSource
+  updatedAt?: string
+}
+
+export type JointZone = 'epaules' | 'coudes' | 'poignets' | 'bas_dos' | 'hanches' | 'genoux' | 'ischios' | 'chevilles'
+export type JointStatus = 'ok' | 'tension' | 'douleur'
+export interface JointState {
+  status: JointStatus
+  date: string
+  note?: string
+}
+/** Zone absente = jamais renseignée (on n'invente pas « tout va bien »). */
+export type Soreness = Partial<Record<JointZone, JointState>>
+
+export interface BodyScan {
+  id: string
+  date: string
+  bodyFatPct?: number
+  leanMassKg?: number
+  source: DataSource
+  method?: ScanMethod
+}
+
+export interface Recipe {
+  id: string
+  name: string
+  photoUrl: string
+  kcal: number
+  protein: number
+  carbs: number
+  fat: number
+  prepMinutes: number
+  tags: string[]
+  ingredients: string[]
+}
+
+export type WeekDay = 'lun' | 'mar' | 'mer' | 'jeu' | 'ven' | 'sam' | 'dim'
+export type MealSlot = 'petit-dej' | 'dejeuner' | 'collation' | 'diner'
+export interface PlannedMeal {
+  id: string
+  slot: MealSlot
+  recipeId?: string
+  label?: string
+}
+export interface WeeklyMenu {
+  days: Record<WeekDay, PlannedMeal[]>
+}
+
+export interface Milestone {
+  id: string
+  title: string
+  targetDate: string
+  startDate: string
+  category: string
+  /** 0 à 100 */
+  progressPct: number
+}
+
+/** Notes enregistrées depuis le Projet Claude Pro (collées par l'utilisateur, jamais générées ici). */
+export interface CoachNotes {
+  nutritionNote: string
+  nutritionNoteUpdatedAt: string | null
+  weeklyNote: string
+  weeklyNoteUpdatedAt: string | null
+}
+
+export const JOINT_ZONES: JointZone[] = ['epaules', 'coudes', 'poignets', 'bas_dos', 'hanches', 'genoux', 'ischios', 'chevilles']
+export const WEEK_DAYS: WeekDay[] = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim']
+
 export interface Db {
   version: number
   settings: Settings
@@ -190,6 +314,14 @@ export interface Db {
   photoSets: PhotoSet[]
   videos: VideoEntry[]
   weeklyQuestion: string
+  // V2 (ajoutées sans toucher aux champs V1)
+  checkins: Record<string, Checkin>
+  soreness: Soreness
+  bodyScans: BodyScan[]
+  recipes: Recipe[]
+  weeklyMenu: WeeklyMenu
+  milestones: Milestone[]
+  coachNotes: CoachNotes
 }
 
 export type TabId =

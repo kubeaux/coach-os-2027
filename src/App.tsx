@@ -1,7 +1,5 @@
-import { useEffect, useState } from 'react'
-import {
-  BookOpen, Camera, Check, CircleAlert, Clapperboard, Dumbbell, FileText, Grid3x3, HeartPulse, Loader2, Sun, Timer, Utensils, ClipboardList,
-} from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Check, CircleAlert, Dumbbell, Grid3x3, Loader2, Moon, Sun, Timer } from 'lucide-react'
 import type { TabId } from './types'
 import { DbProvider, useDb } from './lib/store'
 import { useRestTimer } from './lib/timer'
@@ -17,43 +15,128 @@ import DotsTab from './tabs/DotsTab'
 import ReportTab from './tabs/ReportTab'
 import ScienceTab from './tabs/ScienceTab'
 
-const NAV: { id: TabId; label: string; short: string; icon: typeof Sun }[] = [
-  { id: 'today', label: 'Aujourd’hui', short: 'Aujourd’hui', icon: Sun },
-  { id: 'program', label: 'Programme & Focus', short: 'Programme', icon: ClipboardList },
-  { id: 'live', label: 'Séance Live', short: 'Séance', icon: Dumbbell },
-  { id: 'video', label: 'Labo Vidéo', short: 'Vidéo', icon: Clapperboard },
-  { id: 'body', label: 'Carnet Physique', short: 'Physique', icon: Camera },
-  { id: 'nutrition', label: 'Nutrition', short: 'Nutrition', icon: Utensils },
-  { id: 'recovery', label: 'Récup & Cardio', short: 'Récup', icon: HeartPulse },
-  { id: 'dots', label: 'Year in Dots', short: 'Année', icon: Grid3x3 },
-  { id: 'report', label: 'Rapport & Check-in', short: 'Rapport', icon: FileText },
-  { id: 'science', label: 'Science & Paramètres', short: 'Réglages', icon: BookOpen },
+/** Pilules de la barre supérieure. « Séance Live » et « Year in Dots » ont leur accès direct à droite. */
+const PILLS: { id: TabId; label: string }[] = [
+  { id: 'today', label: 'Accueil' },
+  { id: 'program', label: 'Entraînement' },
+  { id: 'nutrition', label: 'Nutrition' },
+  { id: 'recovery', label: 'Corps & Récup' },
+  { id: 'video', label: 'Labo Vidéo' },
+  { id: 'body', label: 'Photos' },
+  { id: 'report', label: 'Bilans' },
+  { id: 'science', label: 'Science' },
 ]
 
 function SaveBadge() {
   const { saveState, saveError } = useDb()
   if (saveState === 'error') {
     return (
-      <div className="flex items-center gap-1.5 rounded-full bg-rose-600 px-3 py-1 text-xs font-medium text-white shadow" title={saveError}>
-        <CircleAlert size={13} /> Non enregistré — nouvel essai…
+      <div className="flex items-center gap-1.5 rounded-full bg-[#C95B6E] px-2.5 py-1 text-xs font-medium whitespace-nowrap text-white" title={saveError} role="status">
+        <CircleAlert size={13} /> <span>Non enregistré<span className="hidden sm:inline"> — nouvel essai…</span></span>
       </div>
     )
   }
   if (saveState === 'saving') {
     return (
-      <div className="flex items-center gap-1.5 rounded-full bg-white/90 px-3 py-1 text-xs text-slate-500 shadow-sm dark:bg-slate-800/90 dark:text-slate-300">
-        <Loader2 size={13} className="animate-spin" /> Enregistrement…
+      <div className="flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs whitespace-nowrap text-slate-600 dark:text-slate-300" role="status">
+        <Loader2 size={13} className="animate-spin" /> <span className="sr-only sm:not-sr-only">Enregistrement…</span>
       </div>
     )
   }
   return (
     <div
-      className={`flex items-center gap-1.5 rounded-full bg-white/90 px-3 py-1 text-xs shadow-sm transition-opacity dark:bg-slate-800/90 ${
-        saveState === 'saved' ? 'text-emerald-600 opacity-100 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400 opacity-60'
+      role="status"
+      className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs whitespace-nowrap transition-opacity ${
+        saveState === 'saved' ? 'text-[#4E7E56] opacity-100 dark:text-[#74A87F]' : 'text-slate-600 opacity-70 dark:text-slate-400'
       }`}
     >
-      <Check size={13} /> Enregistré
+      <Check size={13} /> <span className="sr-only sm:not-sr-only">Enregistré</span>
     </div>
+  )
+}
+
+function TopNav({ tab, setTab }: { tab: TabId; setTab: (t: TabId) => void }) {
+  const { db, update } = useDb()
+  const dark = db.settings.darkMode
+  const navRef = useRef<HTMLElement>(null)
+
+  // Sur petit écran, la pilule active reste visible dans la barre défilante.
+  useEffect(() => {
+    const nav = navRef.current
+    const active = nav?.querySelector<HTMLElement>('[aria-current="page"]')
+    if (nav && active) nav.scrollLeft = active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2
+  }, [tab])
+
+  const iconBtn = (active: boolean) =>
+    `inline-flex h-9 w-9 items-center justify-center rounded-full border transition ${
+      active
+        ? 'border-transparent bg-[#181A18] text-white dark:bg-[#F3F1EC] dark:text-[#181A18]'
+        : 'border-[color:var(--border-soft)] text-slate-700 hover:bg-black/5 dark:text-slate-200 dark:hover:bg-white/10'
+    }`
+
+  return (
+    <header className="sticky top-0 z-40 border-b border-[color:var(--border-soft)] bg-[color:var(--nav-bg)] backdrop-blur-md backdrop-saturate-150">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 sm:px-5 lg:flex-nowrap">
+        {/* Gauche : logo + enregistrement */}
+        <div className="order-1 flex shrink-0 items-center gap-2">
+          <button onClick={() => setTab('today')} className="flex items-center gap-2 rounded-full pr-1" aria-label="CoachOS — retour à l’accueil">
+            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#181A18] dark:bg-[#F3F1EC]">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#74A87F]" />
+            </span>
+            <span className="font-editorial text-2xl leading-none text-slate-900 dark:text-slate-50">CoachOS</span>
+          </button>
+          <SaveBadge />
+        </div>
+
+        {/* Droite : accès directs */}
+        <div className="order-2 ml-auto flex shrink-0 items-center gap-1.5 lg:order-3 lg:ml-0">
+          <button
+            onClick={() => setTab('live')}
+            aria-current={tab === 'live' ? 'page' : undefined}
+            className={`inline-flex h-9 items-center gap-1.5 rounded-full bg-[#1C3426] px-3 text-sm font-semibold sm:px-3.5 whitespace-nowrap text-[#F4F1EA] transition hover:bg-[#244433] ${
+              tab === 'live' ? 'ring-2 ring-[#74A87F] ring-offset-2 ring-offset-[color:var(--bg-paper)]' : ''
+            }`}
+          >
+            <Dumbbell size={15} /> <span><span className="sr-only sm:not-sr-only">Séance </span>Live</span>
+          </button>
+          <button onClick={() => setTab('dots')} className={iconBtn(tab === 'dots')} title="Year in Dots" aria-label="Year in Dots" aria-current={tab === 'dots' ? 'page' : undefined}>
+            <Grid3x3 size={16} />
+          </button>
+          <button
+            onClick={() => update((x) => ({ ...x, settings: { ...x.settings, darkMode: !dark } }))}
+            className={iconBtn(false)}
+            title={dark ? 'Passer en mode papier clair' : 'Passer en mode nuit doux'}
+            aria-label={dark ? 'Passer en mode papier clair' : 'Passer en mode nuit doux'}
+          >
+            {dark ? <Sun size={16} /> : <Moon size={16} />}
+          </button>
+        </div>
+
+        {/* Centre : pilules (défilement horizontal propre) */}
+        <nav ref={navRef} className="no-scrollbar relative order-3 -mx-3 w-[calc(100%+1.5rem)] overflow-x-auto px-3 sm:-mx-5 sm:w-[calc(100%+2.5rem)] sm:px-5 lg:order-2 lg:mx-0 lg:w-auto lg:min-w-0 lg:flex-1 lg:px-0" aria-label="Navigation principale">
+          <ul className="flex w-max items-center gap-1 lg:mx-auto">
+            {PILLS.map((p) => {
+              const active = tab === p.id
+              return (
+                <li key={p.id}>
+                  <button
+                    onClick={() => setTab(p.id)}
+                    aria-current={active ? 'page' : undefined}
+                    className={`rounded-full px-3.5 py-1.5 text-sm font-medium whitespace-nowrap transition ${
+                      active
+                        ? 'bg-[#181A18] text-white dark:bg-[#F3F1EC] dark:text-[#181A18]'
+                        : 'text-slate-600 hover:bg-black/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </nav>
+      </div>
+    </header>
   )
 }
 
@@ -65,6 +148,7 @@ function Shell() {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', db.settings.darkMode)
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', db.settings.darkMode ? '#131410' : '#F5F3EE')
   }, [db.settings.darkMode])
 
   const goLive = (sessionId: string) => {
@@ -74,91 +158,33 @@ function Shell() {
 
   return (
     <div className="min-h-screen">
-      {/* Barre latérale (PC) */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-slate-100 bg-white px-3 py-5 md:flex dark:border-slate-800 dark:bg-slate-900">
-        <div className="mb-6 flex items-center gap-2 px-2">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 dark:bg-emerald-500">
-            <Dumbbell size={18} className="text-emerald-400 dark:text-slate-900" />
-          </div>
-          <div>
-            <div className="text-sm font-bold leading-tight">CoachOS</div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400">Édition 2027</div>
-          </div>
-        </div>
-        <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto">
-          {NAV.map((n) => {
-            const Icon = n.icon
-            const active = tab === n.id
-            return (
-              <button
-                key={n.id}
-                onClick={() => setTab(n.id)}
-                className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition ${
-                  active
-                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
-                    : 'text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800'
-                }`}
-                aria-current={active ? 'page' : undefined}
-              >
-                <Icon size={18} />
-                {n.label}
-              </button>
-            )
-          })}
-        </nav>
-        <p className="px-2 pt-3 text-[11px] leading-snug text-slate-500 dark:text-slate-400">Tes données restent sur cet ordinateur.</p>
-      </aside>
+      <TopNav tab={tab} setTab={setTab} />
 
-      {/* Contenu */}
-      <main className="px-4 pb-28 pt-5 md:pl-[17rem] md:pr-8 md:pb-10">
-        <div className="mx-auto max-w-5xl">
+      <main className="px-3 pt-5 pb-12 sm:px-6">
+        <div className="mx-auto max-w-6xl">
           {tab === 'today' && <TodayTab goLive={goLive} goTab={setTab} />}
-          {tab === 'program' && <ProgramTab />}
+          {tab === 'program' && <ProgramTab goLive={goLive} goTab={setTab} />}
           {tab === 'live' && <LiveTab request={liveRequest} clearRequest={() => setLiveRequest(null)} timer={timer} />}
           {tab === 'video' && <VideoTab />}
           {tab === 'body' && <BodyTab />}
-          {tab === 'nutrition' && <NutritionTab />}
-          {tab === 'recovery' && <RecoveryTab />}
+          {tab === 'nutrition' && <NutritionTab goTab={setTab} />}
+          {tab === 'recovery' && <RecoveryTab goTab={setTab} />}
           {tab === 'dots' && <DotsTab />}
           {tab === 'report' && <ReportTab />}
           {tab === 'science' && <ScienceTab />}
         </div>
       </main>
 
-      {/* Indicateur d'enregistrement + minuteur flottant */}
-      <div className="fixed right-3 top-3 z-40 flex flex-col items-end gap-2">
-        <SaveBadge />
-      </div>
+      {/* Minuteur flottant quand on quitte la séance */}
       {(timer.running || timer.finished) && tab !== 'live' && (
         <button
           onClick={() => setTab('live')}
-          className="fixed bottom-24 right-4 z-40 flex items-center gap-2 rounded-full bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-lg md:bottom-6 dark:bg-emerald-500 dark:text-slate-900"
+          className="fixed right-4 bottom-4 z-40 flex items-center gap-2 rounded-full bg-[#1C3426] px-4 py-2.5 text-sm font-semibold text-[#F4F1EA] shadow-lg"
         >
           <Timer size={16} />
           {timer.finished ? 'Repos terminé !' : fmtTime(timer.remaining)}
         </button>
       )}
-
-      {/* Navigation mobile */}
-      <nav className="no-scrollbar fixed inset-x-0 bottom-0 z-30 flex overflow-x-auto border-t border-slate-100 bg-white/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden dark:border-slate-800 dark:bg-slate-900/95">
-        {NAV.map((n) => {
-          const Icon = n.icon
-          const active = tab === n.id
-          return (
-            <button
-              key={n.id}
-              onClick={() => setTab(n.id)}
-              className={`flex min-w-[4.6rem] flex-1 flex-col items-center gap-0.5 px-1 py-2 text-[11px] font-medium ${
-                active ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
-              }`}
-              aria-current={active ? 'page' : undefined}
-            >
-              <Icon size={20} />
-              {n.short}
-            </button>
-          )
-        })}
-      </nav>
     </div>
   )
 }

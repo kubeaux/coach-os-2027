@@ -1,4 +1,4 @@
-import type { Db, VideoFrame } from '../types'
+import { WEEK_DAYS, type Db, type VideoFrame, type WeeklyMenu } from '../types'
 
 /** fetch avec un message d'erreur français (jamais « Failed to fetch »). */
 async function req(input: string, init?: RequestInit): Promise<Response> {
@@ -113,7 +113,26 @@ export function normalizeDb(raw: Db): Db {
     videos: (d.videos ?? []).map((v) => ({ ...v, analyses: v.analyses ?? [], frames: v.frames ?? [] })),
     weeklyQuestion: d.weeklyQuestion ?? '',
     program: { ...d.program, conditioning: d.program?.conditioning ?? [], focus: d.program?.focus ?? [] },
+    // V2 : mêmes valeurs par défaut que migrateCoachDb (server.mjs)
+    checkins: d.checkins ?? {},
+    soreness: d.soreness ?? {},
+    bodyScans: d.bodyScans ?? [],
+    recipes: d.recipes ?? [],
+    weeklyMenu: normalizeMenu(d.weeklyMenu),
+    milestones: d.milestones ?? [],
+    coachNotes: {
+      nutritionNote: d.coachNotes?.nutritionNote ?? '',
+      nutritionNoteUpdatedAt: d.coachNotes?.nutritionNoteUpdatedAt ?? null,
+      weeklyNote: d.coachNotes?.weeklyNote ?? '',
+      weeklyNoteUpdatedAt: d.coachNotes?.weeklyNoteUpdatedAt ?? null,
+    },
   }
+}
+
+function normalizeMenu(m: WeeklyMenu | undefined): WeeklyMenu {
+  const days = {} as WeeklyMenu['days']
+  for (const k of WEEK_DAYS) days[k] = m?.days?.[k] ?? []
+  return { ...m, days }
 }
 
 export interface OrphanReport {

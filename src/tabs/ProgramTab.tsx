@@ -1,12 +1,13 @@
 import { useState } from 'react'
-import { CalendarRange, Info, Minus, Plus, Trash2, TriangleAlert } from 'lucide-react'
-import type { ConditioningSlot, Db, SplitId } from '../types'
+import { CalendarRange, ChevronDown, Info, Minus, Pencil, Plus, Trash2, TriangleAlert } from 'lucide-react'
+import type { ConditioningSlot, Db, SplitId, TabId } from '../types'
 import { useDb } from '../lib/store'
-import { WEEKDAYS, fmtFull, todayStr, weekdayOf, addDays } from '../lib/dates'
+import { WEEKDAYS, fmtFull, fmtLong, todayStr, weekdayOf, addDays } from '../lib/dates'
 import {
   FOCUS_OPTIONS, SPLIT_LABELS, activeSessions, blockEnd, focusGroup, isFocused, recommendedSplit, targetRir, uid, weekOf,
 } from '../lib/calc'
-import { Alert, Badge, Bar, Btn, Card, Confirm, Field, NumField, PageTitle, inputCls } from '../components/ui'
+import { Alert, Badge, Bar, Btn, Card, Confirm, Field, NumField, inputCls } from '../components/ui'
+import TrainingOverview from './TrainingOverview'
 
 const SPLIT_INFO: Record<SplitId, string> = {
   ul3: 'Lundi, mercredi, samedi · phase A du profil (semaines 1 à 4)',
@@ -17,13 +18,14 @@ const SPLIT_INFO: Record<SplitId, string> = {
 const COND_TYPES = ['Boxe', 'Sled', 'Corde à sauter', 'Course', 'Vélo']
 const VOLUME_MUSCLES = ['Pecs', 'Dos', 'Épaules/Delts', 'Biceps', 'Triceps', 'Quadris', 'Ischios', 'Mollets', 'Abdos']
 
-export default function ProgramTab() {
+export default function ProgramTab({ goLive, goTab }: { goLive: (id: string) => void; goTab: (t: TabId) => void }) {
   const { db, update } = useDb()
   const { settings, program } = db
   const today = todayStr()
   const week = weekOf(today, settings.blockStart)
   const [pending, setPending] = useState<{ label: string; run: () => void } | null>(null)
   const [focusMsg, setFocusMsg] = useState('')
+  const [focusOpen, setFocusOpen] = useState(false)
 
   const sessions = activeSessions(db)
   const reco = recommendedSplit(db, today)
@@ -86,10 +88,80 @@ export default function ProgramTab() {
 
   const rir = targetRir(week)
   const endDate = blockEnd(settings.blockStart, settings.blockWeeks)
+  const blockName = `${settings.phase} · ${SPLIT_LABELS[program.split]}`
+  const subtitle =
+    today > endDate
+      ? `Bloc terminé · ${blockName}`
+      : week === 0
+        ? `Le bloc démarre ${fmtLong(settings.blockStart)} · Semaine 0 sur ${settings.blockWeeks} · ${blockName}`
+        : `Semaine ${week} sur ${settings.blockWeeks} · ${blockName}`
+  const focusSummary = program.focus.length ? program.focus.join(' · ') : 'Aucun'
 
   return (
     <div className="space-y-4">
-      <PageTitle title="Programme & Focus" subtitle="Les mêmes exercices pendant 8 à 12 semaines : c’est ce qui fait progresser." />
+      {/* ===== En-tête V2 ===== */}
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="font-editorial text-4xl leading-none sm:text-[2.9rem]">Entraînement</h1>
+          <p className="mt-1.5 text-sm" style={{ color: 'var(--muted)' }}>{subtitle}</p>
+        </div>
+        <div className="relative flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => setFocusOpen((o) => !o)}
+            aria-expanded={focusOpen}
+            aria-haspopup="true"
+            className="inline-flex max-w-[16rem] items-center gap-2 rounded-full border border-[color:var(--border-soft)] bg-[color:var(--card-light)] px-4 py-2 text-sm font-medium hover:bg-black/[0.03] dark:hover:bg-white/[0.06]"
+          >
+            <span style={{ color: 'var(--muted)' }}>Focus</span>
+            <span className="truncate font-semibold">{focusSummary}</span>
+            <ChevronDown size={14} className={focusOpen ? 'rotate-180' : ''} />
+          </button>
+          <Btn variant="primary" className="rounded-full" onClick={() => document.getElementById('programme-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+            <Pencil size={14} /> Modifier le programme
+          </Btn>
+          {focusOpen && (
+            <>
+              <div className="fixed inset-0 z-30" onClick={() => setFocusOpen(false)} aria-hidden="true" />
+              <div className="card-paper absolute top-full right-0 z-40 mt-2 w-[min(22rem,calc(100vw-2rem))] p-4 shadow-xl" role="dialog" aria-label="Choisir le focus musculaire">
+                <p className="mb-2 text-xs" style={{ color: 'var(--muted)' }}>1 à 2 groupes pour tout le bloc. Même règle anti-changement que le programme détaillé.</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {FOCUS_OPTIONS.map((m) => {
+                    const on = m === 'Aucun' ? program.focus.length === 0 : program.focus.includes(m)
+                    return (
+                      <button
+                        key={m}
+                        onClick={() => toggleFocus(m)}
+                        aria-pressed={on}
+                        className={`rounded-full px-3 py-1 text-xs font-medium transition ${on ? 'bg-[#8f5510] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'}`}
+                      >
+                        {m}
+                      </button>
+                    )
+                  })}
+                </div>
+                {focusMsg && <Alert tone="amber" className="mt-3 !px-3 !py-2 text-xs">{focusMsg}</Alert>}
+              </div>
+            </>
+          )}
+        </div>
+      </header>
+
+      {week >= 1 && week < 8 && (
+        <Alert tone="amber">
+          <div className="flex gap-2"><TriangleAlert size={16} className="mt-0.5 shrink-0" />
+            <span><b>Anti-papillonnage :</b> semaine {week} sur {settings.blockWeeks}. Garde ton programme au moins 8 semaines avant de changer d’exercices ou de focus.</span>
+          </div>
+        </Alert>
+      )}
+
+      <TrainingOverview goLive={goLive} goTab={goTab} />
+
+      {/* ===== Programme détaillé (V1 conservé) ===== */}
+      <div id="programme-detail" className="scroll-mt-20 space-y-4 pt-2">
+      <div>
+        <h2 className="font-editorial text-3xl leading-none">Programme détaillé</h2>
+        <p className="mt-1.5 text-sm" style={{ color: 'var(--muted)' }}>Les mêmes exercices pendant 8 à 12 semaines : c’est ce qui fait progresser.</p>
+      </div>
 
       {/* Bloc en cours */}
       <Card title="Bloc en cours" icon={<CalendarRange size={16} className="text-emerald-600" />}>
@@ -163,7 +235,7 @@ export default function ProgramTab() {
                 key={m}
                 onClick={() => toggleFocus(m)}
                 className={`rounded-full px-3.5 py-1.5 text-sm font-medium transition ${
-                  on ? 'bg-amber-500 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
+                  on ? 'bg-[#8f5510] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
                 }`}
                 aria-pressed={on}
               >
@@ -279,6 +351,8 @@ export default function ProgramTab() {
           })}
         </div>
       </Card>
+
+      </div>
 
       <Confirm
         open={!!pending}

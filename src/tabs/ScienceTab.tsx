@@ -7,6 +7,7 @@ import { fmtFull, todayStr } from '../lib/dates'
 import { Alert, Btn, Card, Confirm, Empty, Field, NumField, PageTitle, inputCls } from '../components/ui'
 import { Markdown } from '../components/Markdown'
 import { CsvImport } from '../components/CsvImport'
+import { zonesOf } from '../lib/recovery'
 
 /** Taille lisible : Ko sous 1 Mo, sinon Mo. */
 const size = (b: number) => (b < 1048576 ? `${Math.max(1, Math.round(b / 1024))} Ko` : `${(b / 1048576).toFixed(1).replace('.', ',')} Mo`)
@@ -139,6 +140,30 @@ export default function ScienceTab() {
         <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Ajuste les calories seulement avec la moyenne de 7 jours : +150 kcal si le poids stagne 2 semaines, −150 kcal si la prise dépasse 0,7 % par semaine.</p>
       </Card>
 
+      <Card title="Équilibre 4 semaines : zones cibles (par semaine)">
+        <div className="grid gap-3 sm:grid-cols-2">
+          {([['hyper', 'Séries effectives (hypertrophie)'], ['focus', 'Séries sur le muscle prioritaire'], ['endurance', 'Cardio Zone 2 / endurance (min)'], ['intense', 'Intensité haute (min)']] as const).map(([k, label]) => {
+            const z = zonesOf(db)
+            const set = (side: 'min' | 'max', v: number | undefined) => {
+              if (v === undefined || v < 0) return
+              const next = { ...z[k], [side]: Math.round(v) }
+              if (next.min > next.max) next[side === 'min' ? 'max' : 'min'] = next[side]
+              setSettings({ zones: { ...z, [k]: next } })
+            }
+            return (
+              <div key={k} className="rounded-2xl border border-[color:var(--border-soft)] p-3">
+                <div className="mb-2 text-sm font-semibold">{label}</div>
+                <div className="grid grid-cols-2 gap-2">
+                  <Field label="Minimum"><NumField value={z[k].min} onCommit={(v) => set('min', v)} /></Field>
+                  <Field label="Maximum"><NumField value={z[k].max} onCommit={(v) => set('max', v)} /></Field>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Séries : d’après ton programme. Cardio : repères de départ à ajuster.</p>
+      </Card>
+
       <Card title="Science : les règles verrouillées" icon={<BookOpen size={16} className="text-sky-500" />}>
         {loadErr && <Alert tone="red">{loadErr}</Alert>}
         {docs.length === 0 && !loadErr && <Empty>Chargement…</Empty>}
@@ -146,7 +171,7 @@ export default function ScienceTab() {
           <>
             <div className="mb-3 flex flex-wrap gap-1.5">
               {docs.map((d) => (
-                <button key={d.id} onClick={() => setDocId(d.id)} className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${d.id === docId ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'}`}>
+                <button key={d.id} onClick={() => setDocId(d.id)} className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${d.id === docId ? 'bg-[#1C3426] text-[#F4F1EA] dark:bg-[#74A87F] dark:text-[#10170F]' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'}`}>
                   {d.id === 'athlete-profile' ? 'Mon profil' : d.title.replace(/\(.*\)/, '').slice(0, 34)}
                 </button>
               ))}

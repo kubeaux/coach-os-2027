@@ -1,4 +1,5 @@
-import type { DailyEntry, Db, ExerciseLog, SetLog, WorkoutLog } from '../types'
+import type { Checkin, Db, ExerciseLog, SetLog, WorkoutLog } from '../types'
+import { patchDaily } from './actions'
 import { e1rm, uid, weekOf } from './calc'
 
 // ---------- Lecture CSV ----------
@@ -63,7 +64,7 @@ export const norm = (s: string) =>
 
 // ---------- Correspondance des colonnes ----------
 export type SessionField = 'date' | 'workout' | 'exercise' | 'weight' | 'reps' | 'rir' | 'rpe' | 'setType'
-export type DailyField = 'date' | 'weight' | 'steps' | 'sleep' | 'water'
+export type DailyField = 'date' | 'weight' | 'steps' | 'sleep' | 'water' | 'restingHr' | 'hrv' | 'stress' | 'bodyFat'
 
 export const SESSION_FIELDS: { key: SessionField; label: string; required?: boolean }[] = [
   { key: 'date', label: 'Date', required: true },
@@ -82,6 +83,10 @@ export const DAILY_FIELDS: { key: DailyField; label: string; required?: boolean 
   { key: 'steps', label: 'Pas' },
   { key: 'sleep', label: 'Sommeil' },
   { key: 'water', label: 'Eau (L)' },
+  { key: 'restingHr', label: 'Pouls au repos' },
+  { key: 'hrv', label: 'HRV (ms)' },
+  { key: 'stress', label: 'Stress' },
+  { key: 'bodyFat', label: 'Masse grasse (%)' },
 ]
 
 // Synonymes : CSV maison FR/EN, Strong, Hevy (comparés après normalisation).
@@ -101,6 +106,10 @@ const DAILY_SYN: Record<DailyField, string[]> = {
   steps: ['steps', 'pas', 'step count', 'nombre de pas'],
   sleep: ['sleep', 'sommeil', 'sleep hours', 'heures de sommeil', 'sleep h', 'sommeil h', 'sleep duration', 'duree du sommeil'],
   water: ['water', 'eau', 'hydratation', 'water l', 'eau l'],
+  restingHr: ['pouls repos', 'pouls au repos', 'resting heart rate', 'resting hr', 'fc repos', 'frequence cardiaque au repos'],
+  hrv: ['hrv ms', 'hrv', 'rmssd', 'vfc', 'heart rate variability'],
+  stress: ['stress', 'stress moyen', 'average stress'],
+  bodyFat: ['masse grasse pct', 'masse grasse', 'body fat', 'body fat percentage', 'taux de graisse'],
 }
 
 export function autoMap<K extends string>(headers: string[], syn: Record<K, string[]>): Record<K, number> {
@@ -338,28 +347,41 @@ export function applySessions(db: Db, p: SessionPreview): Db {
   return { ...db, logs: [...db.logs, ...p.logs] }
 }
 
-// ---------- Quotidien (poids / pas / sommeil / eau) ----------
+// ---------- Quotidien et biométrie ----------
 export interface DailyOptions {
   lbs: boolean
   overwrite: boolean
 }
+type DailyKey = Exclude<DailyField, 'date'>
 export interface DailyPreview {
   items: PreviewRow[]
   counts: Counts
-  patches: Record<string, Partial<DailyEntry>>
+  patches: Record<string, Partial<Record<DailyKey, number>>>
+  /** Le fichier note le stress sur 100 : converti en 1 à 5. */
+  stressScaled: boolean
 }
 
-type DailyKey = Exclude<DailyField, 'date'>
-const DAILY_LABEL: Record<DailyKey, string> = { weight: 'poids', steps: 'pas', sleep: 'sommeil', water: 'eau' }
-const fmtVal = (k: DailyKey, v: number) =>
-  k === 'weight' ? `${r2(v)} kg` : k === 'steps' ? `${Math.round(v)} pas` : k === 'sleep' ? `${r2(v)} h` : `${r2(v)} L`
+const DAILY_KEYS: DailyKey[] = ['weight', 'steps', 'sleep', 'water', 'restingHr', 'hrv', 'stress', 'bodyFat']
+const DAILY_LABEL: Record<DailyKey, string> = { weight: 'poids', steps: 'pas', sleep: 'sommeil', water: 'eau', restingHr: 'pouls', hrv: 'HRV', stress: 'stress', bodyFat: 'masse grasse' }
+const UNIT: Record<DailyKey, string> = { weight: ' kg', steps: ' pas', sleep: ' h', water: ' L', restingHr: ' bpm', hrv: ' ms', stress: ' / 5', bodyFat: ' %' }
+const RANGE: Record<DailyKey, [number, number]> = { weight: [30, 300], steps: [0, 100000], sleep: [0, 24], water: [0, 15], restingHr: [30, 140], hrv: [5, 300], stress: [1, 5], bodyFat: [2, 60] }
+const fmtVal = (k: DailyKey, v: number) => `${r2(v)}${UNIT[k]}`
+
+function current(db: Db, date: string): Partial<Record<DailyKey, number>> {
+  const d = db.daily[date]
+  const c = db.checkins[date]
+  const scan = db.bodyScans.find((x) => x.date === date && x.bodyFatPct !== undefined)
+  const all = { weight: d?.weight, steps: d?.steps, sleep: d?.sleep, water: d?.water, restingHr: c?.restingHr, hrv: c?.hrv, stress: c?.stress, bodyFat: scan?.bodyFatPct }
+  return Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined))
+}
 
 export function previewDaily(db: Db, parsed: ParsedCsv, map: Record<DailyField, number>, opt: DailyOptions): DailyPreview {
   const cell = (r: string[], k: DailyField) => (map[k] >= 0 ? r[map[k]] ?? '' : '')
-  const work: Record<string, DailyEntry> = {}
-  const patches: Record<string, Partial<DailyEntry>> = {}
+  const work: Record<string, Partial<Record<DailyKey, number>>> = {}
+  const patches: DailyPreview['patches'] = {}
   const items: PreviewRow[] = []
-  const fields: DailyKey[] = ['weight', 'steps', 'sleep', 'water']
+  // Une seule échelle pour tout le fichier : au-delà de 5, c'est une note sur 100.
+  const stressScaled = map.stress >= 0 && parsed.rows.some((r) => (parseNum(cell(r, 'stress')) ?? 0) > 5)
 
   parsed.rows.forEach((r, i) => {
     const line = i + 2
@@ -370,22 +392,25 @@ export function previewDaily(db: Db, parsed: ParsedCsv, map: Record<DailyField, 
 
     const vals: Partial<Record<DailyKey, number>> = {}
     const bad: string[] = []
-    for (const f of fields) {
+    for (const f of DAILY_KEYS) {
       if (map[f] < 0) continue
       const raw = cell(r, f)
       if (raw.trim() === '') continue
       let v = f === 'sleep' ? parseSleep(raw) : parseNum(raw)
       if (v === null) { bad.push(`${DAILY_LABEL[f]} illisible`); continue }
-      if (f === 'weight') { if (opt.lbs) v *= LB; v = r2(v); if (v < 30 || v > 300) { bad.push('poids hors plage (30–300 kg)'); continue } }
-      if (f === 'steps') { v = Math.round(v); if (v < 0 || v > 100000) { bad.push('pas hors plage'); continue } }
-      if (f === 'sleep') { v = r2(v); if (v < 0 || v > 24) { bad.push('sommeil hors plage (0–24 h)'); continue } }
-      if (f === 'water') { v = r2(v); if (v < 0 || v > 15) { bad.push('eau hors plage'); continue } }
+      if (f === 'weight' && opt.lbs) v *= LB
+      if (f === 'stress' && stressScaled) {
+        if (v < 0 || v > 100) { bad.push('stress hors plage'); continue }
+        v = Math.min(5, Math.max(1, Math.round(1 + v / 25)))
+      }
+      v = f === 'steps' || f === 'restingHr' || f === 'stress' ? Math.round(v) : r2(v)
+      if (v < RANGE[f][0] || v > RANGE[f][1]) { bad.push(`${DAILY_LABEL[f]} hors plage`); continue }
       vals[f] = v
     }
     const provided = Object.keys(vals) as DailyKey[]
     if (!provided.length) return items.push({ ...base, status: 'error', detail: '', note: bad.length ? bad.join(', ') : 'Aucune valeur sur cette ligne' })
 
-    const cur = work[date] ?? { ...(db.daily[date] ?? {}) }
+    const cur = work[date] ?? current(db, date)
     const applied: string[] = []
     const dups: string[] = []
     const conflicts: string[] = []
@@ -401,21 +426,48 @@ export function previewDaily(db: Db, parsed: ParsedCsv, map: Record<DailyField, 
         cur[f] = v
         patches[date] = { ...patches[date], [f]: v }
         applied.push(`${DAILY_LABEL[f]} ${fmtVal(f, have)} → ${fmtVal(f, v)}`)
-      } else conflicts.push(`${DAILY_LABEL[f]} : ${fmtVal(f, have)} déjà saisi (fichier : ${fmtVal(f, v)})`)
+      } else conflicts.push(`${DAILY_LABEL[f]} : ${fmtVal(f, have)} déjà enregistré (fichier : ${fmtVal(f, v)})`)
     }
     work[date] = cur
     const notes = [...(dups.length ? [`déjà identique : ${dups.join(', ')}`] : []), ...conflicts, ...bad]
     if (applied.length) items.push({ ...base, status: 'new', detail: applied.join(' · '), note: notes.join(' · ') || undefined })
     else if (conflicts.length) items.push({ ...base, status: 'conflict', detail: '', note: notes.join(' · ') })
-    else items.push({ ...base, status: 'dup', detail: provided.map((f) => `${DAILY_LABEL[f]} ${fmtVal(f, vals[f] as number)}`).join(' · '), note: 'Déjà saisi à l’identique' })
+    else items.push({ ...base, status: 'dup', detail: provided.map((f) => `${DAILY_LABEL[f]} ${fmtVal(f, vals[f] as number)}`).join(' · '), note: 'Déjà enregistré à l’identique' })
   })
-  return { items, counts: countRows(items), patches }
+  return { items, counts: countRows(items), patches, stressScaled }
 }
 
 export function applyDaily(db: Db, p: DailyPreview): Db {
-  const daily = { ...db.daily }
-  for (const [date, patch] of Object.entries(p.patches)) daily[date] = { ...daily[date], ...patch }
-  return { ...db, daily }
+  let out = db
+  for (const [date, patch] of Object.entries(p.patches)) {
+    const { weight, steps, sleep, water, restingHr, hrv, stress, bodyFat } = patch
+    const daily = Object.fromEntries(Object.entries({ weight, steps, sleep, water }).filter(([, v]) => v !== undefined))
+    if (Object.keys(daily).length) out = patchDaily(out, date, daily, 'importe')
+
+    const bio = Object.entries({ restingHr, hrv, stress }).filter((e): e is [string, number] => e[1] !== undefined)
+    if (bio.length) {
+      const prev = out.checkins[date]
+      const c: Checkin = { ...prev, date, source: prev?.source ?? 'importe', updatedAt: new Date().toISOString() }
+      c.sources = { ...prev?.sources }
+      for (const [k, v] of bio) {
+        const key = k as 'restingHr' | 'hrv' | 'stress'
+        c[key] = v
+        c.sources[key] = 'importe'
+      }
+      out = { ...out, checkins: { ...out.checkins, [date]: c } }
+    }
+
+    if (bodyFat !== undefined) {
+      const old = out.bodyScans.find((x) => x.date === date && x.bodyFatPct !== undefined)
+      out = {
+        ...out,
+        bodyScans: old
+          ? out.bodyScans.map((x) => (x === old ? { ...x, bodyFatPct: bodyFat, source: 'importe' } : x))
+          : [...out.bodyScans, { id: uid(), date, bodyFatPct: bodyFat, source: 'importe' }],
+      }
+    }
+  }
+  return out
 }
 
 // ---------- Modèles de CSV ----------
@@ -424,7 +476,5 @@ export const TEMPLATE_SESSIONS = `date,seance,exercice,charge,reps,rir
 2027-01-04,Lower A,Presse à cuisses,80,9,3
 2027-01-04,Lower A,Leg curl,35,12,3
 `
-export const TEMPLATE_DAILY = `date,poids,pas,sommeil,eau
-2027-01-04,72.8,8200,7.25,2.5
-2027-01-05,72.6,9100,7.5,2.2
+export const TEMPLATE_DAILY = `date,sommeil_h,pas,pouls_repos,hrv_ms,stress,poids_kg,masse_grasse_pct
 `

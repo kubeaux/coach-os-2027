@@ -36,7 +36,7 @@ function Importer({ kind }: { kind: Kind }) {
   const [done, setDone] = useState('')
   const [filter, setFilter] = useState<'all' | RowStatus>('all')
   const [sMap, setSMap] = useState<Record<SessionField, number>>({ date: -1, workout: -1, exercise: -1, weight: -1, reps: -1, rir: -1, rpe: -1, setType: -1 })
-  const [dMap, setDMap] = useState<Record<DailyField, number>>({ date: -1, weight: -1, steps: -1, sleep: -1, water: -1 })
+  const [dMap, setDMap] = useState<Record<DailyField, number>>({ date: -1, weight: -1, steps: -1, sleep: -1, water: -1, restingHr: -1, hrv: -1, stress: -1, bodyFat: -1 })
   const [lbs, setLbs] = useState(false)
   const [defaultRir, setDefaultRir] = useState(2)
   const [skipWarmups, setSkipWarmups] = useState(true)
@@ -47,7 +47,7 @@ function Importer({ kind }: { kind: Kind }) {
   const setMapOf = (k: string, v: number) =>
     kind === 'sessions' ? setSMap((m) => ({ ...m, [k]: v })) : setDMap((m) => ({ ...m, [k]: v }))
   const missing = fields.filter((f) => f.required && mapOf(f.key) < 0).map((f) => f.label)
-  const dailyNoValue = kind === 'daily' && dMap.weight < 0 && dMap.steps < 0 && dMap.sleep < 0 && dMap.water < 0
+  const dailyNoValue = kind === 'daily' && DAILY_FIELDS.every((f) => f.key === 'date' || dMap[f.key] < 0)
 
   const pick = async (f: File | undefined) => {
     if (!f) return
@@ -111,7 +111,7 @@ function Importer({ kind }: { kind: Kind }) {
       <p className="text-xs text-slate-600 dark:text-slate-400">
         {kind === 'sessions'
           ? 'Colonnes reconnues : date, exercice, charge, reps, rir — ou les exports Strong (Weight, RPE…) et Hevy (weight_kg, rpe…). Les dates JJ/MM/AAAA et AAAA-MM-JJ sont acceptées.'
-          : 'Colonnes reconnues : date, poids, pas, sommeil (7,5 ou 7h30), eau. Une valeur déjà saisie n’est jamais écrasée sans ton accord.'}
+          : 'Colonnes reconnues : date, sommeil_h, pas, pouls_repos, hrv_ms, stress, poids_kg, masse_grasse_pct (et eau). Une valeur déjà enregistrée n’est jamais écrasée sans ton accord.'}
       </p>
 
       {error && <Alert tone="red">{error}</Alert>}
@@ -157,7 +157,9 @@ function Importer({ kind }: { kind: Kind }) {
           </div>
 
           {missing.length > 0 && <Alert tone="amber">Associe d’abord la ou les colonnes obligatoires : {missing.join(', ')}.</Alert>}
-          {dailyNoValue && <Alert tone="amber">Associe au moins une colonne parmi poids, pas, sommeil ou eau.</Alert>}
+          {dailyNoValue && <Alert tone="amber">Associe au moins une colonne de mesure en plus de la date.</Alert>}
+
+          {preview && 'stressScaled' in preview && preview.stressScaled && <Alert tone="blue">Le stress de ce fichier est noté sur 100 : il sera converti sur 5 (0 → 1, 50 → 3, 100 → 5).</Alert>}
 
           {preview && (
             <>
@@ -208,12 +210,15 @@ function Importer({ kind }: { kind: Kind }) {
   )
 }
 
+/** Import des données de montre (biométrie jour par jour). */
+export const DailyImporter = () => <Importer kind="daily" />
+
 export function CsvImport() {
   const [kind, setKind] = useState<Kind>('sessions')
   return (
     <Card title="Importer CSV" icon={<FileSpreadsheet size={16} className="text-emerald-600" />}>
       <div className="mb-4 inline-flex rounded-xl bg-slate-100 p-1 dark:bg-slate-800" role="tablist">
-        {([['sessions', 'Séances (Strong, Hevy, CSV maison)'], ['daily', 'Poids · pas · sommeil']] as [Kind, string][]).map(([k, l]) => (
+        {([['sessions', 'Séances (Strong, Hevy, CSV maison)'], ['daily', 'Données montre & quotidien']] as [Kind, string][]).map(([k, l]) => (
           <button
             key={k}
             role="tab"
