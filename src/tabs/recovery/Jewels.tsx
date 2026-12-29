@@ -2,7 +2,8 @@ import { Area, AreaChart, Bar, BarChart, Cell, ReferenceLine, ResponsiveContaine
 import { useDb } from '../../lib/store'
 import { fmtShort, todayStr, weekdayOf } from '../../lib/dates'
 import { avg, dailyOf, fmt } from '../../lib/calc'
-import { checkinSource, dailySource, hrvStatus, lastDays, series } from '../../lib/recovery'
+import { checkinSource, dailySource, hrvMetricOf, hrvStatus, lastDays, series } from '../../lib/recovery'
+import HrvLabel from '../../components/HrvLabel'
 import { CardHead, MUTED, Src, dayLetter } from './bits'
 
 const TIP = { background: '#20211C', border: 'none', borderRadius: 12, color: '#F3F1EC', fontSize: 12 }
@@ -24,6 +25,7 @@ export default function Jewels() {
   const hrv = hrvStatus(db, today)
   const rhr7 = avg(week.map((d) => db.checkins[d]?.restingHr).filter((x): x is number => x !== undefined))
   const metric = hrv ? 'hrv' : 'restingHr'
+  const sdnn = hrv !== null && hrvMetricOf(db, today) === 'SDNN'
   const curve = series(db, today, 30, metric).map((p) => ({ ...p, label: fmtShort(p.date) }))
   const known = curve.filter((p) => p.value !== null)
   const mean = avg(known.map((p) => p.value as number))
@@ -61,14 +63,16 @@ export default function Jewels() {
 
       <section className="card-wine flex flex-col p-5" aria-label="HRV et pouls">
         <CardHead title={hrv || !hasHeart ? 'HRV & Pouls' : 'Pouls au repos'}><Src of={curve.map((p) => checkinSource(db, p.date, metric))} /></CardHead>
-        {!hasHeart ? <Blank>Renseigne ton pouls/HRV au check-in ou importe Apple Santé (CSV).</Blank> : (
+        {hrv && <HrvLabel sdnn={sdnn} />}
+        {!hasHeart ? <Blank>Renseigne ton pouls/HRV au check-in ou synchronise Apple Santé.</Blank> : (
           <>
             <div className="mt-3 flex flex-wrap items-baseline gap-x-3">
               <span className="font-editorial text-5xl leading-none">{hrv ? fmt(hrv.value, 0) : fmt(lastRhr, 0)}<span className="text-xl" style={MUTED}> {hrv ? 'ms' : 'bpm'}</span></span>
               {hrv && <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-semibold">{hrv.label ?? 'Référence en cours'}</span>}
             </div>
             <div className="mt-1 text-xs" style={MUTED}>
-              Pouls repos · moy. 7 j : {rhr7 === null ? 'non renseigné' : `${fmt(rhr7, 0)} bpm`}
+              Pouls repos · moy. 7 j : {rhr7 === null ? 'non renseigné' : `${fmt(rhr7, 0)} bpm`}{' '}
+              {hrv && <Src of={week.map((d) => checkinSource(db, d, 'restingHr'))} />}
               {hrv && !hrv.label && ` · ${hrv.count}/8 mesures pour comparer`}
             </div>
             <div className="mt-4 h-28 w-full">
@@ -79,7 +83,7 @@ export default function Jewels() {
                   <YAxis hide domain={['dataMin - 4', 'dataMax + 4']} />
                   <Tooltip contentStyle={TIP} />
                   {mean !== null && <ReferenceLine y={mean} stroke="#FBF5F7" strokeOpacity={0.45} strokeDasharray="4 4" />}
-                  <Area name={hrv ? 'HRV (ms)' : 'Pouls (bpm)'} type="monotone" dataKey="value" stroke="#E07C93" strokeWidth={2.5} fill="url(#rose)" connectNulls dot={known.length < 3} isAnimationActive={false} />
+                  <Area name={hrv ? (sdnn ? 'HRV SDNN (ms)' : 'HRV (ms)') : 'Pouls (bpm)'} type="monotone" dataKey="value" stroke="#E07C93" strokeWidth={2.5} fill="url(#rose)" connectNulls dot={known.length < 3} isAnimationActive={false} />
                 </AreaChart>
               </ResponsiveContainer>
             </div>

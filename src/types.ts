@@ -25,6 +25,8 @@ export interface Settings {
   targets: Targets
   /** Image de la carte héros « Entraînement » (URL sous /uploads/photos/), facultative. */
   heroImage?: string
+  /** Noms d'exercices de tes notes (normalisés) → noms du programme. */
+  exerciseAliases?: Record<string, string>
   /** Le catalogue de recettes de départ a déjà été proposé (évite de le recréer après suppression). */
   recipesSeeded?: boolean
   zones?: LoadZones
@@ -146,7 +148,8 @@ export interface DailyEntry {
   /** Routines de mobilité / échauffement cochées ce jour-là (identifiants). */
   mobility?: string[]
   /** Provenance champ par champ ; absent = saisi à la main. */
-  sources?: Partial<Record<DailySourced, DataSource>>
+  sources?: Partial<Record<DailySourced, StoredSource>>
+  apple?: AppleDayDetails
 }
 
 export type DailySourced = 'weight' | 'sleep' | 'steps' | 'water'
@@ -211,6 +214,35 @@ export interface VideoEntry {
 
 /** Origine d'une donnée physiologique : affichée en mini-badge « Saisi / Importé / Estimé ». */
 export type DataSource = 'saisi' | 'importe' | 'estime'
+/** Valeur enregistrée dans la base : les imports Apple Santé gardent leur origine exacte (affichés « Importé »). */
+export type StoredSource = DataSource | 'import_apple_health' | 'raccourci_ios'
+
+export interface AppleDayDetails {
+  deepH?: number
+  remH?: number
+  coreH?: number
+  inBedH?: number
+  activeKcal?: number
+  stepSource?: string
+  stepsBySource?: Record<string, number>
+}
+
+export interface AppleHealthImport {
+  id: string
+  at: string
+  via: 'upload' | 'inbox' | 'raccourci_ios'
+  fileName?: string
+  sourceName?: string
+  firstDate?: string | null
+  lastDate?: string | null
+  totalDays?: number
+  updatedDays: number
+  insertedDays: number
+  insertedScans: number
+  skippedManualFields: number
+  error?: string
+  sources?: string[]
+}
 
 /** Check-in biométrique du jour (15 secondes). Toute valeur absente = non renseignée. */
 export interface Checkin {
@@ -220,7 +252,9 @@ export interface Checkin {
   /** 1 (très mauvaise nuit) à 5 (excellente) */
   sleepQuality?: number
   /** Provenance champ par champ ; à défaut, `source` s'applique. */
-  sources?: Partial<Record<CheckinSourced, DataSource>>
+  sources?: Partial<Record<CheckinSourced, StoredSource>>
+  /** Apple Santé mesure la HRV en SDNN, qui ne se compare pas au rMSSD. Absent = méthode non précisée. */
+  hrvMetric?: 'SDNN' | 'rMSSD'
   /** 1 (très calme) à 5 (très stressé) */
   stress?: number
   /** 1 (vidé) à 5 (plein d'énergie) */
@@ -232,7 +266,7 @@ export interface Checkin {
   /** Humeur, 1 à 5 */
   mood?: number
   notes?: string
-  source: DataSource
+  source: StoredSource
   updatedAt?: string
 }
 
@@ -252,6 +286,8 @@ export interface BodyScan {
   bodyFatPct?: number
   leanMassKg?: number
   source: DataSource
+  /** Canal exact quand la mesure vient d'Apple Santé. */
+  origin?: StoredSource
   method?: ScanMethod
 }
 
@@ -322,6 +358,7 @@ export interface Db {
   weeklyMenu: WeeklyMenu
   milestones: Milestone[]
   coachNotes: CoachNotes
+  appleHealthImports?: AppleHealthImport[]
 }
 
 export type TabId =

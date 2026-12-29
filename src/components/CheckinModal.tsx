@@ -79,6 +79,7 @@ export default function CheckinModal({ open, onClose }: { open: boolean; onClose
           c[k] = values[k]
           if (values[k] === undefined) delete sources[k]
           else sources[k] = 'saisi'
+          if (k === 'hrv') delete c.hrvMetric
         }
         c.sources = sources
         n = { ...n, checkins: { ...n.checkins, [today]: c } }

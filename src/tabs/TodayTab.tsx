@@ -2,6 +2,7 @@ import { useState, type KeyboardEvent, type ReactNode } from 'react'
 import { ArrowRight, ClipboardCheck, Dumbbell, Moon, Sun, UtensilsCrossed, Video, HeartPulse } from 'lucide-react'
 import { Line, LineChart, ResponsiveContainer, XAxis, YAxis } from 'recharts'
 import type { DataSource, TabId } from '../types'
+import { toDataSource } from '../lib/recovery'
 import { JOINT_ZONES } from '../types'
 import { useDb } from '../lib/store'
 import { addDays, diffDays, fmtLong, todayStr, weekdayOf } from '../lib/dates'
@@ -374,7 +375,7 @@ export default function TodayTab({ goLive, goTab }: { goLive: (id: string) => vo
           <section className="card-wine flex-1 p-5" aria-label="Pouls et HRV">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-editorial text-[1.35rem] leading-tight">Pouls &amp; HRV</h2>
-              {lastPulse && <SourceBadge source={lastPulse.sources?.restingHr ?? lastPulse.sources?.hrv ?? lastPulse.source} />}
+              {lastPulse && <SourceBadge source={toDataSource(lastPulse.sources?.restingHr ?? lastPulse.sources?.hrv ?? lastPulse.source)} />}
             </div>
             {lastPulse ? (
               <>
@@ -385,7 +386,7 @@ export default function TodayTab({ goLive, goTab }: { goLive: (id: string) => vo
                   </div>
                   <div>
                     <span className="font-editorial text-5xl leading-none">{lastPulse.hrv !== undefined ? fmt(lastPulse.hrv, 0) : '—'}</span>
-                    <span className="ml-1 text-sm" style={{ color: 'var(--muted)' }}>ms HRV</span>
+                    <span className="ml-1 text-sm" style={{ color: 'var(--muted)' }}>ms HRV{lastPulse.hrvMetric === 'SDNN' ? ' (SDNN)' : ''}</span>
                   </div>
                 </div>
                 <div className="mt-1 text-xs" style={{ color: 'var(--muted)' }}>Dernier relevé : {fmtLong(lastPulse.date)}</div>

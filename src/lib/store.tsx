@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Db } from '../types'
-import { loadDb, saveDb } from './api'
+import { adoptRevision, ConflictError, fetchDb, loadDb, saveDb } from './api'
 
 export type SaveState = 'idle' | 'saving' | 'saved' | 'error'
 
@@ -10,6 +10,8 @@ interface Ctx {
   update: (fn: (d: Db) => Db) => void
   saveState: SaveState
   saveError: string
+  /** Relit la base si elle a changé sur le disque (import Apple Santé). */
+  refresh: () => Promise<void>
 }
 
 const DbContext = createContext<Ctx | null>(null)
@@ -28,6 +30,8 @@ export function DbProvider({ children }: { children: ReactNode }) {
   const ref = useRef<Db | null>(null)
   const dirty = useRef(false)
   const inflight = useRef(false)
+  // Modifications pas encore enregistrées, pour les rejouer si la base a changé entre-temps.
+  const pending = useRef<((d: Db) => Db)[]>([])
   const timer = useRef<number | undefined>(undefined)
 
   useEffect(() => {
@@ -45,7 +49,9 @@ export function DbProvider({ children }: { children: ReactNode }) {
     dirty.current = false
     setSaveState('saving')
     try {
+      const sent = pending.current.length
       await saveDb(ref.current)
+      pending.current.splice(0, sent)
       setSaveError('')
       if (!dirty.current) {
         setSaveState('saved')
@@ -54,6 +60,19 @@ export function DbProvider({ children }: { children: ReactNode }) {
       }
     } catch (e) {
       dirty.current = true
+      if (e instanceof ConflictError) {
+        try {
+          const fresh = await fetchDb()
+          adoptRevision(fresh.rev)
+          ref.current = pending.current.reduce((d, fn) => fn(d), fresh.db)
+          setDb(ref.current)
+          inflight.current = false
+          void flush()
+          return
+        } catch {
+          /* serveur injoignable : nouvel essai ci-dessous */
+        }
+      }
       setSaveState('error')
       setSaveError((e as Error).message)
       inflight.current = false
@@ -69,12 +88,38 @@ export function DbProvider({ children }: { children: ReactNode }) {
       if (!ref.current) return
       const next = fn(ref.current)
       ref.current = next
+      pending.current.push(fn)
       dirty.current = true
       setDb(next)
       void flush()
     },
     [flush],
   )
+
+  const refresh = useCallback(async () => {
+    if (!ref.current || dirty.current || inflight.current) return
+    try {
+      const fresh = await fetchDb()
+      if (dirty.current || inflight.current || !adoptRevision(fresh.rev)) return
+      ref.current = fresh.db
+      setDb(fresh.db)
+    } catch {
+      /* serveur arrêté : la prochaine sauvegarde le signalera */
+    }
+  }, [])
+
+  // Au retour sur l'onglet, affiche ce qui a été importé entre-temps.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void refresh()
+    }
+    window.addEventListener('focus', onVisible)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.removeEventListener('focus', onVisible)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [refresh])
 
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
@@ -101,5 +146,5 @@ export function DbProvider({ children }: { children: ReactNode }) {
   if (!db) {
     return <div className="min-h-screen flex items-center justify-center text-slate-600 dark:text-slate-400">Chargement de tes données…</div>
   }
-  return <DbContext.Provider value={{ db, update, saveState, saveError }}>{children}</DbContext.Provider>
+  return <DbContext.Provider value={{ db, update, saveState, saveError, refresh }}>{children}</DbContext.Provider>
 }

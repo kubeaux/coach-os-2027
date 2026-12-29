@@ -14,6 +14,7 @@
   - `data/uploads/videos/` (vidéos originales optionnelles)
   - `data/uploads/sheets/` (planches contact biomécaniques JPEG générées)
 - Ne JAMAIS écraser ou supprimer `data/coach-db.json` lors d'une modification de code.
+- Sauvegardes datées automatiques (1 par jour, 30 conservées) dans `data/backups/` et copie dans iCloud Drive `CoachOS-sauvegardes/` (base seule, sans jeton ni photos).
 - Créer `data/coach-db.json` automatiquement avec des données de départ cohérentes s'il n'existe pas encore.
 
 ## Extracteur vidéo FFmpeg obligatoire (`/api/extract-video-frames`)
@@ -62,3 +63,35 @@
   - `milestones`: échéances à venir (`id`, `title`, `targetDate`, `startDate`, `category`, `progressPct`)
   - `coachNotes`: notes enregistrées depuis le Projet Claude Pro (dont `nutritionNote` et `weeklyNote` avec date de mise à jour)
 - **Zéro donnée inventée cachée** : chaque métrique physiologique avancée (HRV, Batterie Corporelle, Stress, Masse grasse) affiche un mini-badge discret (`Saisi`, `Importé` ou `Estimé`) et montre un état vide clair incitant au check-in 15 secondes ou à l'import quand aucune donnée réelle n'existe encore.
+
+## Module Apple Santé (V2.1 — Streaming `.zip`/`.xml` + Webhook Raccourcis iOS)
+
+### Architecture & Sécurité
+- Aucun fichier Apple Santé massif chargé en RAM :
+  - `multer.diskStorage` vers `data/tmp-imports/` (limite 4 Go).
+  - Décompression streaming via `yauzl` (`lazyEntries: true`) en ciblant la première entrée finissant par `export.xml` (insensible à la casse — fonctionne aussi bien avec `export.zip` qu'avec `exporter.zip` français).
+  - Parsing XML streaming via `sax.createStream(true, { trim: true })` avec gestion d'erreur résiliente (`parser.error = null; parser.resume();` sur caractère non-XML tiers) et ignorance de l'en-tête `<!DOCTYPE HealthData [...]>` massif.
+  - Exécution en tâche asynchrone identifiée par `jobId` (évite tout timeout HTTP) avec suppression automatique du fichier temporaire dans `data/tmp-imports/` après parsing.
+- Dossier surveillé `data/apple-health-inbox/` (polling toutes les 10 s + vérification que la taille du fichier est stable sur 2 relevés consécutifs pour éviter de lire un fichier iCloud/OneDrive encore en cours de téléchargement) ; une fois traité, déplacer dans `data/apple-health-inbox/processed/` (avec horodatage) et conserver un journal des derniers imports dans `coach-db.json` (`appleHealthImports`).
+- Endpoint webhook temps réel `POST /api/apple-health/ingest` (pour l'app iOS `Raccourcis`) protégé par un jeton secret aléatoire stocké dans `data/coach-settings.json` (`webhookToken`, en-tête `X-Coach-Token`).
+- Sécurité réseau : `server.mjs` écoute sur `0.0.0.0:4174` uniquement si `allowLanWebhook` est activé ; toute requête venant d'une IP non-locale (`!== 127.0.0.1`, `::1`, `::ffff:127.0.0.1`) est bloquée en `403` sur TOUTES les routes **sauf** `POST /api/apple-health/ingest` (qui exige le `X-Coach-Token` valide, sinon `401`).
+
+### Règles scientifiques de normalisation (non négociables)
+- Date locale : extraire directement les 10 premiers caractères `YYYY-MM-DD` de `startDate` / `endDate` Apple (`YYYY-MM-DD HH:mm:ss ±HHMM`) pour éviter tout décalage UTC.
+- **Pas (`HKQuantityTypeIdentifierStepCount`)** : ne JAMAIS additionner aveuglément plusieurs sources. Grouper par `(date, sourceName)` et exposer le choix de source prioritaire (en automatique : la source la plus complète de chaque jour).
+- **Sommeil (`HKCategoryTypeIdentifierSleepAnalysis`)** :
+  - Ignorer `HKCategoryValueSleepAnalysisInBed` et `HKCategoryValueSleepAnalysisAwake` pour le total dormi.
+  - Compter uniquement `AsleepUnspecified`, `Asleep` (ancien), `AsleepCore`, `AsleepDeep`, `AsleepREM`.
+  - **Fusionner les intervalles qui se chevauchent** (`mergeIntervals`) par date de réveil (`endDate` ; si `endDate` >= `18:00`, attribuer à la nuit suivante sauf s'il s'agit d'une sieste < 3 h dans la même journée).
+  - Stocker aussi les sous-totaux optionnels (`deepH`, `remH`, `coreH`, `inBedH`).
+- **HRV (`HKQuantityTypeIdentifierHeartRateVariabilitySDNN`)** : unité `ms`, marquer explicitement `hrvMetric: 'SDNN'`. Calculer la moyenne des mesures entre `00:00` et `11:00` si dispo (sinon moyenne de la journée). Ne jamais confondre avec rMSSD.
+- **Pouls au repos (`HKQuantityTypeIdentifierRestingHeartRate`)** : unité `count/min`, prendre la dernière mesure du jour (ou moyenne).
+- **Poids (`HKQuantityTypeIdentifierBodyMass`)** : convertir `lb` → `kg` (`* 0.45359237`).
+- **Masse grasse (`HKQuantityTypeIdentifierBodyFatPercentage`)** : si `<= 1`, multiplier par `100` (`0.154` → `15.4`).
+- **Masse maigre (`HKQuantityTypeIdentifierLeanBodyMass`)** : convertir `lb` → `kg` si besoin.
+- **Énergie active (`HKQuantityTypeIdentifierActiveEnergyBurned`)** : convertir `kJ` → `kcal` (`/ 4.184`).
+
+### Fusion non destructive dans `data/coach-db.json`
+- Ne JAMAIS écraser une valeur saisie manuellement (`source === 'saisi'`) sauf option explicite `overwriteManual: true`.
+- Toujours mettre à jour les valeurs précédemment importées (`source === 'import_apple_health' | 'raccourci_ios'`).
+- Préserver `backup`/écriture atomique `.tmp` + `renameSync` sur `coach-db.json`.

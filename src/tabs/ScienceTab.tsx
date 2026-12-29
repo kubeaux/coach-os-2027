@@ -4,6 +4,7 @@ import type { Db, Phase } from '../types'
 import { useDb } from '../lib/store'
 import { cleanOrphans, deleteVideoOriginal, fetchKnowledge, fetchOrphans, loadDb, normalizeDb, saveDb, type KnowledgeDoc, type OrphanReport } from '../lib/api'
 import { fmtFull, todayStr } from '../lib/dates'
+import AppleHealthPanel from '../components/AppleHealthPanel'
 import { Alert, Btn, Card, Confirm, Empty, Field, NumField, PageTitle, inputCls } from '../components/ui'
 import { Markdown } from '../components/Markdown'
 import { CsvImport } from '../components/CsvImport'
@@ -88,7 +89,7 @@ export default function ScienceTab() {
   const confirmImport = async () => {
     if (!importing) return
     try {
-      await saveDb(importing)
+      await saveDb(importing, { force: true })
       window.location.reload()
     } catch (e) {
       setMsg({ tone: 'red', text: (e as Error).message })
@@ -139,6 +140,11 @@ export default function ScienceTab() {
         </div>
         <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Ajuste les calories seulement avec la moyenne de 7 jours : +150 kcal si le poids stagne 2 semaines, −150 kcal si la prise dépasse 0,7 % par semaine.</p>
       </Card>
+
+      <section aria-label="Pont Apple Santé et automatisation" className="space-y-3">
+        <h2 className="font-editorial text-3xl leading-none">Pont Apple Santé &amp; Automatisation</h2>
+        <AppleHealthPanel />
+      </section>
 
       <Card title="Équilibre 4 semaines : zones cibles (par semaine)">
         <div className="grid gap-3 sm:grid-cols-2">

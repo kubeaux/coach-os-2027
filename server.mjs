@@ -1,6 +1,7 @@
 // Serveur local CoachOS 2027 — Node + Express + multer, port 4174.
 // Sert /dist (production) + API /api/* + fichiers /uploads/*.
 import express from 'express'
+import os from 'node:os'
 import multer from 'multer'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -8,9 +9,9 @@ import crypto from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { buildSeed } from './server/seed.mjs'
+import { applyStepSource, localDateStr, mergeAppleHealthDays, normalizeShortcutPayload, parseAppleHealthFile } from './apple-health-importer.mjs'
 
 const PORT = Number(process.env.PORT) || 4174
-const HOST = process.env.HOST || 'localhost'
 const ROOT = path.dirname(fileURLToPath(import.meta.url))
 // COACH_DATA_DIR (facultatif) permet de tester sur une copie sans toucher à data/ ; par défaut : ./data
 const DATA_DIR = process.env.COACH_DATA_DIR ? path.resolve(process.env.COACH_DATA_DIR) : path.join(ROOT, 'data')
@@ -19,6 +20,8 @@ const UPLOADS_DIR = path.join(DATA_DIR, 'uploads')
 const DIST_DIR = path.join(ROOT, 'dist')
 const KNOWLEDGE_DIR = path.join(ROOT, 'knowledge')
 const SUBDIRS = ['photos', 'meals', 'videos', 'sheets']
+const SETTINGS_FILE = path.join(DATA_DIR, 'coach-settings.json')
+const TMP_DIR = path.join(DATA_DIR, 'tmp-imports')
 
 const IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif'])
 const VIDEO_EXT = new Set(['.mp4', '.mov', '.webm', '.m4v'])
@@ -30,6 +33,45 @@ const FFMPEG_MISSING =
 // ---------- Dossiers & base de départ (jamais d'écrasement d'une base existante) ----------
 fs.mkdirSync(DATA_DIR, { recursive: true })
 for (const d of SUBDIRS) fs.mkdirSync(path.join(UPLOADS_DIR, d), { recursive: true })
+
+// ---------- Sauvegardes datées ----------
+// Une copie par jour (30 jours) dans data/backups, doublée hors du Mac dans iCloud Drive s'il existe.
+// COACH_BACKUP_DIR choisit un autre dossier (vide = aucun) ; une instance de test (COACH_DATA_DIR) n'envoie rien dehors.
+const ICLOUD = path.join(os.homedir(), 'Library', 'Mobile Documents', 'com~apple~CloudDocs')
+const MIRROR_DIR =
+  process.env.COACH_BACKUP_DIR ?? (!process.env.COACH_DATA_DIR && fs.existsSync(ICLOUD) ? path.join(ICLOUD, 'CoachOS-sauvegardes') : '')
+const BACKUP_KEEP = 30
+
+function backupDb() {
+  let text
+  try {
+    text = fs.readFileSync(DB_FILE, 'utf8')
+    JSON.parse(text) // une base illisible ne remplace jamais une bonne copie
+  } catch {
+    return
+  }
+  const name = `coach-db-${localDateStr()}.json`
+  for (const dir of [path.join(DATA_DIR, 'backups'), MIRROR_DIR].filter(Boolean)) {
+    try {
+      fs.mkdirSync(dir, { recursive: true })
+      const target = path.join(dir, name)
+      fs.writeFileSync(target + '.tmp', text, 'utf8')
+      fs.renameSync(target + '.tmp', target)
+      const old = fs.readdirSync(dir).filter((f) => /^coach-db-\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort().slice(0, -BACKUP_KEEP)
+      for (const f of old) fs.unlinkSync(path.join(dir, f))
+    } catch (e) {
+      console.warn(`Sauvegarde impossible dans ${dir} : ${e.message}`)
+    }
+  }
+}
+
+let backupTimer
+/** Copie peu après la dernière écriture (et non à chaque clic). */
+function scheduleBackup() {
+  clearTimeout(backupTimer)
+  backupTimer = setTimeout(backupDb, 5000)
+  backupTimer.unref()
+}
 
 function writeDbAtomic(obj) {
   // Écriture dans un fichier temporaire, vidage sur disque (fsync), puis renommage atomique :
@@ -43,6 +85,7 @@ function writeDbAtomic(obj) {
     fs.closeSync(fd)
   }
   fs.renameSync(tmp, DB_FILE)
+  scheduleBackup()
 }
 
 // ---------- Migration non destructive V1 -> V2 ----------
@@ -75,6 +118,8 @@ export function migrateCoachDb(raw) {
   // milestones : [{ id, title, targetDate, startDate, category, progressPct }]
   fill('milestones', () => [])
   fill('coachNotes', () => ({}))
+  // appleHealthImports : journal des derniers imports Apple Santé
+  fill('appleHealthImports', () => [])
   if (isPlainObj(out.coachNotes)) {
     const c = { ...out.coachNotes }
     if (isMissingVal(c.nutritionNote)) c.nutritionNote = ''
@@ -169,8 +214,119 @@ const safeUnlink = (p) => {
   }
 }
 
+// ---------- Réglages Apple Santé (data/coach-settings.json) ----------
+const defaultSettings = () => ({
+  webhookToken: crypto.randomBytes(24).toString('hex'),
+  allowLanWebhook: false,
+  inboxEnabled: true,
+  inboxPath: path.join(DATA_DIR, 'apple-health-inbox'),
+  inboxDaysWindow: 30,
+  preferredStepSource: '',
+  archiveProcessed: true,
+})
+
+function saveSettings(next) {
+  const tmp = SETTINGS_FILE + '.tmp'
+  fs.writeFileSync(tmp, JSON.stringify(next, null, 2), { encoding: 'utf8', mode: 0o600 })
+  fs.renameSync(tmp, SETTINGS_FILE)
+}
+
+function loadSettings() {
+  const defaults = defaultSettings()
+  if (!fs.existsSync(SETTINGS_FILE)) {
+    saveSettings(defaults)
+    return defaults
+  }
+  try {
+    const raw = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'))
+    const merged = { ...defaults, ...raw }
+    if (!merged.webhookToken) merged.webhookToken = defaults.webhookToken
+    if (JSON.stringify(merged) !== JSON.stringify(raw)) saveSettings(merged)
+    return merged
+  } catch {
+    console.warn('Attention : data/coach-settings.json est illisible. Réglages par défaut utilisés (fichier non modifié).')
+    return defaults
+  }
+}
+
+let settings = loadSettings()
+const listenHost = process.env.COACH_HOST || (settings.allowLanWebhook === true ? '0.0.0.0' : '127.0.0.1')
+
+// ---------- Écritures Apple Santé ----------
+const userError = (message, status = 400) => Object.assign(new Error(message), { french: true, status })
+
+function readDb() {
+  try {
+    return migrateCoachDb(JSON.parse(fs.readFileSync(DB_FILE, 'utf8')))
+  } catch {
+    throw userError('Base de données illisible : rien n’a été modifié.', 500)
+  }
+}
+
+/** Lecture, fusion et écriture d'un seul tenant (aucun await : aucune autre écriture ne peut s'intercaler). */
+function applyImport(days, { overwriteManual = false, sourceTag, log, backup = false }) {
+  const current = readDb()
+  if (backup) fs.copyFileSync(DB_FILE, path.join(DATA_DIR, 'coach-db.avant-import.json'))
+  const { db, changes, report } = mergeAppleHealthDays(current, days, { overwriteManual, sourceTag })
+  const entry = {
+    id: uid(),
+    at: new Date().toISOString(),
+    ...log,
+    updatedDays: report.updatedDays,
+    insertedDays: report.insertedDays,
+    insertedScans: report.insertedScans,
+    skippedManualFields: report.skippedManualFields.length,
+  }
+  db.appleHealthImports = [entry, ...db.appleHealthImports].slice(0, 50)
+  writeDbAtomic(db)
+  return { changes, report, entry }
+}
+
 // ---------- Application ----------
 const app = express()
+
+// Sécurité réseau : depuis une autre machine, seul le webhook est accessible.
+const LOCAL_IPS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
+app.use((req, res, next) => {
+  if (LOCAL_IPS.has(req.socket.remoteAddress)) return next()
+  if (req.method === 'POST' && req.path === '/api/apple-health/ingest') return next()
+  res.status(403).json({ error: 'Accès refusé depuis le réseau.' })
+})
+
+// Le jeton est vérifié avant de lire le moindre octet du corps.
+const sha = (v) => crypto.createHash('sha256').update(String(v)).digest()
+function requireToken(req, res, next) {
+  const given = req.get('x-coach-token') || /^Bearer\s+(.+)$/i.exec(req.get('authorization') || '')?.[1] || ''
+  if (!given || !crypto.timingSafeEqual(sha(given.trim()), sha(settings.webhookToken))) {
+    return res.status(401).json({ error: 'Jeton manquant ou incorrect.' })
+  }
+  next()
+}
+
+app.post('/api/apple-health/ingest', requireToken, express.json({ limit: '1mb', type: () => true }), (req, res, next) => {
+  // TEMPORAIRE (diagnostic Raccourcis iOS) : à retirer une fois le raccourci au point.
+  console.log('[INGEST BODY]', JSON.stringify(req.body))
+  try {
+    const { date, day, ignored, sourceName } = normalizeShortcutPayload(req.body)
+    if (day.steps !== undefined) Object.assign(day, { stepsBySource: { [sourceName]: day.steps }, stepSource: sourceName })
+    // Essai à blanc (bouton « Tester le webhook ») : mêmes contrôles et même fusion, rien n'est écrit.
+    if (req.body?.dryRun === true) {
+      const { changes, report } = mergeAppleHealthDays(readDb(), { [date]: day }, { sourceTag: 'raccourci_ios' })
+      return res.json({ ok: true, dryRun: true, date, updatedFields: [...new Set(changes.map((c) => c.field))], keptManual: report.skippedManualFields.map((s) => s.field), ignored })
+    }
+    const { changes, report } = applyImport({ [date]: day }, { sourceTag: 'raccourci_ios', log: { via: 'raccourci_ios', sourceName, firstDate: date, lastDate: date, totalDays: 1 } })
+    res.json({
+      ok: true,
+      date,
+      updatedFields: [...new Set(changes.map((c) => c.field))],
+      keptManual: report.skippedManualFields.map((s) => s.field),
+      ignored,
+    })
+  } catch (e) {
+    next(e)
+  }
+})
+
 app.use(express.json({ limit: '50mb' }))
 
 app.get('/api/health', async (_req, res) => {
@@ -185,22 +341,49 @@ app.get('/api/health', async (_req, res) => {
   res.json({ ok: true, ffmpeg: await probe('ffmpeg'), ffprobe: await probe('ffprobe') })
 })
 
+// Révision de la base : empêche un onglet ouvert d'écraser un import arrivé entre-temps.
+const revisionOf = (text) => crypto.createHash('sha1').update(text).digest('hex')
+
 app.get('/api/data', (_req, res) => {
   try {
-    res.json(migrateCoachDb(JSON.parse(fs.readFileSync(DB_FILE, 'utf8'))))
+    const text = fs.readFileSync(DB_FILE, 'utf8')
+    res.set('X-Coach-Rev', revisionOf(text)).set('Cache-Control', 'no-store').json(migrateCoachDb(JSON.parse(text)))
   } catch (e) {
     console.error(e)
     res.status(500).json({ error: 'Impossible de lire la base de données (data/coach-db.json). Vérifie que le fichier existe et n’est pas corrompu.' })
   }
 })
 
+/** Vrai si la base reçue est en retard sur le disque. « * » = remplacement volontaire (import d'une sauvegarde). */
+function isStale(rev, incoming) {
+  if (rev === '*') return false
+  let text
+  try {
+    text = fs.readFileSync(DB_FILE, 'utf8')
+  } catch {
+    return false
+  }
+  if (rev) return rev !== revisionOf(text)
+  // Sans révision (ancien onglet) : refusé seulement s'il ignore le dernier import Apple Santé.
+  try {
+    const last = JSON.parse(text).appleHealthImports?.[0]?.id
+    return !!last && !(incoming.appleHealthImports ?? []).some((e) => e.id === last)
+  } catch {
+    return false
+  }
+}
+
 app.put('/api/data', (req, res) => {
   const b = req.body
   if (!b || typeof b !== 'object' || Array.isArray(b) || !isPlainObj(b.settings) || !isPlainObj(b.program)) {
     return res.status(400).json({ error: 'Données invalides : la sauvegarde a été refusée pour protéger ta base.' })
   }
+  if (isStale(req.get('x-coach-rev'), b)) {
+    return res.status(409).json({ error: 'La base a changé entre-temps (import de données) : rechargement nécessaire.' })
+  }
   try {
     writeDbAtomic(migrateCoachDb(b))
+    res.set('X-Coach-Rev', revisionOf(fs.readFileSync(DB_FILE, 'utf8')))
     res.json({ ok: true, savedAt: new Date().toISOString() })
   } catch (e) {
     console.error(e)
@@ -379,6 +562,247 @@ app.post('/api/extract-video-frames', uploadVideo.single('video'), async (req, r
   }
 })
 
+// ---------- Apple Santé : réglages ----------
+const lanAddresses = () =>
+  Object.values(os.networkInterfaces())
+    .flat()
+    .filter((n) => n && n.family === 'IPv4' && !n.internal)
+    .map((n) => n.address)
+
+const settingsView = () => ({
+  ...settings,
+  localIps: lanAddresses(),
+  port: PORT,
+  listeningHost: listenHost,
+  restartRequired: !process.env.COACH_HOST && (settings.allowLanWebhook === true) !== (listenHost === '0.0.0.0'),
+})
+
+/** null = tout l'historique. */
+function parseWindow(value, fallback) {
+  if (value === undefined) return fallback
+  if (value === null || ['', 'all', 'null', '0', 0].includes(value)) return null
+  const n = Number(value)
+  if (!Number.isInteger(n) || n < 1 || n > 36500) throw userError('Période d’import invalide.')
+  return n
+}
+
+app.get('/api/apple-health/settings', (_req, res) => res.set('Cache-Control', 'no-store').json(settingsView()))
+
+app.put('/api/apple-health/settings', (req, res, next) => {
+  try {
+    const b = isPlainObj(req.body) ? req.body : {}
+    const nextSettings = { ...settings }
+    for (const key of ['allowLanWebhook', 'inboxEnabled', 'archiveProcessed']) if (typeof b[key] === 'boolean') nextSettings[key] = b[key]
+    if (typeof b.preferredStepSource === 'string') nextSettings.preferredStepSource = b.preferredStepSource.slice(0, 100)
+    if ('inboxDaysWindow' in b) nextSettings.inboxDaysWindow = parseWindow(b.inboxDaysWindow, settings.inboxDaysWindow)
+    if (typeof b.inboxPath === 'string' && b.inboxPath !== settings.inboxPath) {
+      // Guillemets d'un copier-coller Windows et raccourci « ~/ » acceptés.
+      const typed = b.inboxPath.trim().replace(/^["']|["']$/g, '').replace(/^~(?=[/\\]|$)/, os.homedir())
+      if (typed && !path.isAbsolute(typed)) throw userError('Indique le chemin complet du dossier.')
+      const p = path.resolve(typed || defaultSettings().inboxPath)
+      if (p === path.parse(p).root || p === DATA_DIR || p === os.homedir() || p === TMP_DIR || p.startsWith(UPLOADS_DIR)) {
+        throw userError('Choisis un dossier réservé aux exports Apple Santé.')
+      }
+      fs.mkdirSync(p, { recursive: true })
+      nextSettings.inboxPath = p
+    }
+    if (b.regenerateToken === true) nextSettings.webhookToken = crypto.randomBytes(24).toString('hex')
+    saveSettings(nextSettings)
+    settings = nextSettings
+    res.json(settingsView())
+  } catch (e) {
+    next(e)
+  }
+})
+
+// ---------- Apple Santé : import d'un fichier (tâche de fond, aperçu puis validation) ----------
+fs.mkdirSync(TMP_DIR, { recursive: true })
+// Restes d'un arrêt en cours d'import.
+for (const name of fs.readdirSync(TMP_DIR)) safeUnlink(path.join(TMP_DIR, name))
+
+const jobs = new Map()
+setInterval(() => {
+  for (const [id, job] of jobs) if (job.status !== 'running' && Date.now() - job.createdAt > 3600000) jobs.delete(id)
+}, 300000).unref()
+
+const uploadHealth = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, TMP_DIR),
+    filename: (_req, file, cb) => cb(null, `${Date.now()}-${uid()}${path.extname(file.originalname).toLowerCase()}`),
+  }),
+  limits: { fileSize: 4 * 1024 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) => {
+    if (['.zip', '.xml'].includes(path.extname(file.originalname).toLowerCase())) cb(null, true)
+    else cb(userError('Envoie le fichier .zip ou .xml exporté par l’app Santé.'))
+  },
+})
+
+app.post('/api/apple-health/upload', uploadHealth.single('file'), (req, res, next) => {
+  const file = req.file
+  if (!file) return res.status(400).json({ error: 'Aucun fichier reçu.' })
+  try {
+    const daysWindow = parseWindow(req.body?.daysWindow, settings.inboxDaysWindow)
+    const preferredStepSource = String(req.body?.preferredStepSource ?? settings.preferredStepSource).slice(0, 100)
+    const originalName = Buffer.from(file.originalname, 'latin1').toString('utf8')
+    const id = crypto.randomUUID()
+    const job = { status: 'running', progress: { phase: 'opening', bytesRead: 0, totalBytes: 0, recordsMatched: 0 }, originalName, preferredStepSource, controller: new AbortController(), createdAt: Date.now() }
+    jobs.set(id, job)
+    job.done = parseAppleHealthFile({
+      filePath: file.path,
+      originalName,
+      daysWindow,
+      preferredStepSource,
+      signal: job.controller.signal,
+      onProgress: (p) => (job.progress = p),
+    })
+      .then((result) => Object.assign(job, { status: 'ready', result }))
+      .catch((e) => {
+        if (!e.french) console.error(e)
+        Object.assign(job, { status: 'error', error: e.french ? e.message : 'Import impossible : fichier illisible.' })
+      })
+      .finally(() => safeUnlink(file.path))
+    res.json({ jobId: id })
+  } catch (e) {
+    safeUnlink(file.path)
+    next(e)
+  }
+})
+
+/** Jours du job avec la source de pas choisie (sans modifier le résultat gardé en mémoire). */
+const daysFor = (job, preferred) =>
+  applyStepSource(Object.fromEntries(Object.entries(job.result.days).map(([d, v]) => [d, { ...v }])), preferred)
+
+app.get('/api/apple-health/job/:jobId', (req, res, next) => {
+  const job = jobs.get(req.params.jobId)
+  if (!job) return res.status(404).json({ error: 'Import introuvable ou déjà terminé.' })
+  const base = { status: job.status, fileName: job.originalName, progress: job.progress }
+  if (job.status === 'error') return res.json({ ...base, error: job.error })
+  if (job.status !== 'ready') return res.json(base)
+  try {
+    const preferred = String(req.query.preferredStepSource ?? job.preferredStepSource)
+    const days = daysFor(job, preferred)
+    const shown = Object.keys(days).sort().slice(-14)
+    const { changes, report } = mergeAppleHealthDays(readDb(), days, { overwriteManual: req.query.overwriteManual === 'true' })
+    res.json({
+      ...base,
+      preview: {
+        days: Object.fromEntries(shown.map((d) => [d, days[d]])),
+        summary: job.result.summary,
+        stepsTotal: Object.values(days).reduce((a, d) => a + (d.steps ?? 0), 0),
+        detectedSources: job.result.detectedSources,
+        defaultStepSource: job.result.defaultStepSource,
+        diff: { ...report, changes: changes.filter((c) => shown.includes(c.date)), totalChanges: changes.length },
+      },
+    })
+  } catch (e) {
+    next(e)
+  }
+})
+
+app.post('/api/apple-health/job/:jobId/commit', (req, res, next) => {
+  const job = jobs.get(req.params.jobId)
+  if (!job) return res.status(404).json({ error: 'Import introuvable ou déjà terminé.' })
+  if (job.status !== 'ready') return res.status(409).json({ error: job.error || 'La lecture du fichier n’est pas terminée.' })
+  try {
+    const preferred = String(req.body?.preferredStepSource ?? job.preferredStepSource)
+    const { report } = applyImport(daysFor(job, preferred), {
+      overwriteManual: req.body?.overwriteManual === true,
+      sourceTag: 'import_apple_health',
+      backup: true,
+      log: { via: 'upload', fileName: job.originalName, sources: job.result.allSources, firstDate: job.result.summary.firstDate, lastDate: job.result.summary.lastDate, totalDays: job.result.summary.totalDays },
+    })
+    jobs.delete(req.params.jobId)
+    res.json({ ok: true, ...report })
+  } catch (e) {
+    next(e)
+  }
+})
+
+app.delete('/api/apple-health/job/:jobId', async (req, res) => {
+  const job = jobs.get(req.params.jobId)
+  if (!job) return res.status(404).json({ error: 'Import introuvable ou déjà terminé.' })
+  jobs.delete(req.params.jobId)
+  job.controller.abort()
+  await job.done // le flux est fermé et le fichier temporaire supprimé
+  res.json({ ok: true })
+})
+
+app.get('/api/apple-health/history', (_req, res, next) => {
+  try {
+    res.json(readDb().appleHealthImports)
+  } catch (e) {
+    next(e)
+  }
+})
+
+// ---------- Apple Santé : dossier surveillé ----------
+const inboxSizes = new Map() // chemin -> taille au relevé précédent
+const inboxBlocked = new Set() // fichiers en échec ou impossibles à déplacer : pas de nouvel essai tant qu'ils ne changent pas
+let inboxBusy = false
+
+async function importInboxFile(filePath, name) {
+  const result = await parseAppleHealthFile({ filePath, originalName: name, daysWindow: settings.inboxDaysWindow, preferredStepSource: settings.preferredStepSource })
+  const { report } = applyImport(result.days, {
+    sourceTag: 'import_apple_health',
+    backup: true,
+    log: { via: 'inbox', fileName: name, sources: result.allSources, firstDate: result.summary.firstDate, lastDate: result.summary.lastDate, totalDays: result.summary.totalDays },
+  })
+  console.log(`Apple Santé : « ${name} » importé (${report.insertedDays} jour(s) ajouté(s), ${report.updatedDays} mis à jour).`)
+}
+
+function archive(filePath, name) {
+  if (!settings.archiveProcessed) return fs.unlinkSync(filePath)
+  const dir = path.join(path.dirname(filePath), 'processed')
+  fs.mkdirSync(dir, { recursive: true })
+  const now = new Date()
+  const stamp = `${localDateStr(now)}_${String(now.getHours()).padStart(2, '0')}-${String(now.getMinutes()).padStart(2, '0')}`
+  let target = path.join(dir, `${stamp}_${name}`)
+  if (fs.existsSync(target)) target = path.join(dir, `${stamp}_${uid()}_${name}`)
+  fs.renameSync(filePath, target)
+}
+
+async function scanInbox() {
+  if (inboxBusy || !settings.inboxEnabled) return
+  inboxBusy = true
+  try {
+    const dir = settings.inboxPath
+    fs.mkdirSync(dir, { recursive: true })
+    const seen = new Set()
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isFile() || entry.name.startsWith('.') || !/\.(zip|xml)$/i.test(entry.name)) continue
+      const full = path.join(dir, entry.name)
+      const st = fs.statSync(full)
+      const signature = `${full}|${st.size}|${st.mtimeMs}`
+      seen.add(full)
+      const previous = inboxSizes.get(full)
+      inboxSizes.set(full, st.size)
+      if (previous !== st.size || st.size === 0 || inboxBlocked.has(signature)) continue
+      try {
+        await importInboxFile(full, entry.name)
+        inboxBlocked.add(signature)
+        archive(full, entry.name)
+      } catch (e) {
+        const message = e.french ? e.message : 'Import impossible : fichier illisible ou non déplaçable.'
+        console.warn(`Apple Santé : « ${entry.name} » — ${message}`)
+        if (!inboxBlocked.has(signature)) {
+          inboxBlocked.add(signature)
+          try {
+            applyImport({}, { sourceTag: 'import_apple_health', log: { via: 'inbox', fileName: entry.name, error: message } })
+          } catch {
+            /* base illisible : déjà signalé */
+          }
+        }
+      }
+    }
+    for (const key of inboxSizes.keys()) if (!seen.has(key)) inboxSizes.delete(key)
+  } catch {
+    console.warn('Apple Santé : dossier surveillé inaccessible.')
+  } finally {
+    inboxBusy = false
+  }
+}
+setInterval(scanInbox, Number(process.env.COACH_INBOX_MS) || 10000).unref()
+
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Route inconnue.' }))
 
 // ---------- Fichiers statiques ----------
@@ -412,6 +836,15 @@ app.use((err, _req, res, _next) => {
   res.status(err.french ? 400 : err.status || 400).json({ error: err.french ? err.message : 'Requête invalide.' })
 })
 
-app.listen(PORT, HOST, () => {
+const server = app.listen(PORT, listenHost, () => {
+  backupDb()
+  if (MIRROR_DIR) console.log(`Sauvegardes : data/backups et ${MIRROR_DIR}`)
   console.log(`CoachOS 2027 : http://localhost:${PORT}`)
+  if (listenHost === '0.0.0.0') {
+    console.log(`Webhook iPhone : ACTIVÉ sur le réseau local — ${lanAddresses().map((ip) => `http://${ip}:${PORT}/api/apple-health/ingest`).join(' , ') || 'aucune adresse détectée'}`)
+  } else {
+    console.log('Webhook iPhone : désactivé sur le réseau (accessible depuis cet ordinateur uniquement).')
+  }
 })
+// Un export de plusieurs gigaoctets peut dépasser les 5 minutes par défaut.
+server.requestTimeout = 30 * 60 * 1000

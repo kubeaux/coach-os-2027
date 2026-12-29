@@ -23,18 +23,42 @@ async function parse<T>(res: Response): Promise<T> {
   return body as T
 }
 
-export async function loadDb(): Promise<Db> {
+/** Révision de la base sur laquelle s'appuient les données à l'écran. */
+let revision = ''
+
+/** La base a changé sur le disque depuis le dernier chargement (import Apple Santé, webhook iPhone). */
+export class ConflictError extends Error {}
+
+export async function fetchDb(): Promise<{ db: Db; rev: string }> {
   const res = await req('/api/data')
-  return normalizeDb(await parse<Db>(res))
+  const rev = res.headers.get('X-Coach-Rev') ?? ''
+  return { db: normalizeDb(await parse<Db>(res)), rev }
 }
 
-export async function saveDb(db: Db): Promise<void> {
+/** À appeler seulement quand les données reçues remplacent bien celles à l'écran. */
+export function adoptRevision(rev: string): boolean {
+  const changed = rev !== revision
+  revision = rev
+  return changed
+}
+
+export async function loadDb(): Promise<Db> {
+  const { db, rev } = await fetchDb()
+  adoptRevision(rev)
+  return db
+}
+
+/** force : remplacement volontaire de toute la base (restauration d'une sauvegarde). */
+export async function saveDb(db: Db, { force = false } = {}): Promise<void> {
+  const rev = force ? '*' : revision
   const res = await req('/api/data', {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(rev ? { 'X-Coach-Rev': rev } : {}) },
     body: JSON.stringify(db),
   })
+  if (res.status === 409) throw new ConflictError('Mise à jour des données en cours…')
   await parse(res)
+  adoptRevision(res.headers.get('X-Coach-Rev') ?? '')
 }
 
 export async function uploadImage(kind: 'photo' | 'meal', file: File): Promise<string> {

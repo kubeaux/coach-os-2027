@@ -4,7 +4,7 @@ import type { ConditioningSlot, Db, SplitId, TabId } from '../types'
 import { useDb } from '../lib/store'
 import { WEEKDAYS, fmtFull, fmtLong, todayStr, weekdayOf, addDays } from '../lib/dates'
 import {
-  FOCUS_OPTIONS, SPLIT_LABELS, activeSessions, blockEnd, focusGroup, isFocused, recommendedSplit, targetRir, uid, weekOf,
+  FOCUS_OPTIONS, SPLIT_LABELS, activeSessions, blockEnd, focusGroup, isFocused, phaseAWeeks, recommendedSplit, targetRir, uid, weekOf,
 } from '../lib/calc'
 import { Alert, Badge, Bar, Btn, Card, Confirm, Field, NumField, inputCls } from '../components/ui'
 import TrainingOverview from './TrainingOverview'
@@ -220,7 +220,7 @@ export default function ProgramTab({ goLive, goTab }: { goLive: (id: string) => 
           })}
         </div>
         {program.split === 'ul3' && week >= 5 && !(reco === 'ul4') && (
-          <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">Le passage à 4 séances demande 12 séances sur 12 faites en phase A : reste à 3 séances jusque-là.</p>
+          <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">Le passage à 4 séances demande 4 semaines complètes de suite (3 séances chacune) : tu en es à {phaseAWeeks(db, today).current}. Reste à 3 séances jusque-là.</p>
         )}
       </Card>
 

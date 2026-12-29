@@ -80,17 +80,32 @@ export function nextSession(db: Db, from: string): { session: SessionTpl; date: 
   return null
 }
 
-/** Phase B (4 séances) conseillée à partir de la semaine 5 si les 12 séances de la phase A sont faites. */
-export function phaseAComplete(db: Db): boolean {
+/** Semaines complètes (3 séances ou plus) d'affilée depuis le début du bloc : record et série en cours. */
+export function phaseAWeeks(db: Db, today: string): { best: number; current: number } {
   const start = db.settings.blockStart
-  const n = db.logs.filter((l) => l.date >= start && weekOf(l.date, start) >= 1 && weekOf(l.date, start) <= 4).length
-  return n >= 12
+  const days = new Map<number, Set<string>>()
+  for (const l of db.logs) {
+    const w = weekOf(l.date, start)
+    if (w < 1 || !l.exercises.some((e) => e.sets.length)) continue
+    days.set(w, (days.get(w) ?? new Set<string>()).add(l.date))
+  }
+  const now = weekOf(today, start)
+  let best = 0
+  let current = 0
+  for (let w = 1; w <= now; w++) {
+    if ((days.get(w)?.size ?? 0) >= 3) best = Math.max(best, ++current)
+    else if (w < now) current = 0 // la semaine en cours n'est pas encore ratée
+  }
+  return { best, current }
 }
+
+/** Phase B (4 séances) : 4 semaines complètes de suite, en semaines 1 à 4 ou plus tard. */
+export const phaseAComplete = (db: Db, today: string) => phaseAWeeks(db, today).best >= 4
 
 export function recommendedSplit(db: Db, date: string): SplitId {
   const w = weekOf(date, db.settings.blockStart)
   if (db.program.split === 'fb') return 'fb'
-  return w >= 5 && phaseAComplete(db) ? 'ul4' : 'ul3'
+  return w >= 5 && phaseAComplete(db, date) ? 'ul4' : 'ul3'
 }
 
 // ---------- Historique ----------
@@ -110,14 +125,34 @@ export function lastPerformance(db: Db, ex: { id: string; name: string }): { log
   return null
 }
 
+/** Jours depuis la dernière fois que l'exercice a été fait, sous cet identifiant OU ce nom (0 si jamais fait). */
+export function daysSinceExercise(db: Db, ex: { id: string; name: string }, today: string): number {
+  const dates = db.logs.filter((l) => l.exercises.some((x) => (x.exId === ex.id || x.name === ex.name) && x.sets.length > 0)).map((l) => l.date)
+  return dates.length ? diffDays(dates.sort()[dates.length - 1], today) : 0
+}
+
 export function bestE1rm(e: ExerciseLog): number {
   return Math.max(0, ...e.sets.map((s) => s.e1rm))
 }
 
 export type SuggestKind = 'first' | 'up' | 'reps' | 'down' | 'pain'
 
-/** Double progression : haut de la plage sur toutes les séries → on monte la charge, sinon +1 rep. */
-export function suggest(last: ExerciseLog | undefined, ex: ExerciseTpl, week: number): { kind: SuggestKind; text: string } {
+/** Au-delà de ce nombre de jours sans l'exercice, on reprend plus léger. */
+const BREAK_DAYS = 21
+/** Un cran qui dépasse cette part de la charge est trop brutal : on gagne d'abord des reps en plus. */
+const BIG_JUMP = 0.2
+const EXTRA_REPS = 3
+
+export interface Suggestion {
+  kind: SuggestKind
+  text: string
+  /** Charge et reps à préremplir (absentes la première fois). */
+  load?: number
+  reps?: number
+}
+
+/** Double progression : haut de la plage sur toutes les séries AU RIR prévu → on monte la charge, sinon +1 rep. */
+export function suggest(last: ExerciseLog | undefined, ex: ExerciseTpl, week: number, daysSince = 0): Suggestion {
   const rir = targetRir(week)
   if (!last || last.sets.length === 0) {
     const start = ex.startLoad ? `Départ conseillé : ${ex.startLoad}. ` : ''
@@ -126,25 +161,47 @@ export function suggest(last: ExerciseLog | undefined, ex: ExerciseTpl, week: nu
       text: `Première fois. ${start}Choisis une charge qui laisse ${rir.label} rep(s) en réserve sur ${ex.repMin}–${ex.repMax} reps.`,
     }
   }
-  const sets = last.sets
-  const load = Math.max(...sets.map((s) => s.load))
+  // Charge de référence : celle faite sur le plus de séries (à égalité, la plus lourde). Un essai isolé ne compte pas.
+  const count = (kg: number) => last.sets.filter((s) => s.load === kg).length
+  const load = last.sets.map((s) => s.load).sort((a, b) => count(b) - count(a) || b - a)[0]
+  const sets = last.sets.filter((s) => s.load === load)
   const reps = sets.map((s) => s.reps).join(' / ')
   const rirs = sets.map((s) => s.rir)
   const rMin = Math.min(...rirs)
   const rMax = Math.max(...rirs)
   const rirTxt = rMin === rMax ? String(rMin) : `${rMin}–${rMax}`
   const lastTxt = `Dernière fois : ${fmt(load, 2)} kg × ${reps} @${rirTxt} RIR`
-  if (sets.some((s) => s.pain)) {
-    return { kind: 'pain', text: `${lastTxt} — douleur signalée : allège nettement ou remplace cet exercice.` }
+  const same = { load, reps: sets[0].reps }
+  // Environ -10 %, arrondi au cran de l'exercice ; jamais à zéro (charge minimale : inchangée).
+  let back = Math.round((load * 0.9) / ex.increment) * ex.increment
+  if (back >= load) back = load - ex.increment
+  if (back <= 0) back = load
+  const how = back < load ? `reprends à ${fmt(back, 2)} kg` : `reste à ${fmt(load, 2)} kg`
+  const lighter = { load: back, reps: ex.repMin }
+  if (last.sets.some((s) => s.pain)) {
+    return { kind: 'pain', text: `${lastTxt} — douleur signalée : remplace cet exercice, ou ${how} seulement si c’est sans douleur.`, ...lighter }
+  }
+  if (daysSince > BREAK_DAYS) {
+    return { kind: 'down', text: `${lastTxt}, il y a ${daysSince} jours → Après cette coupure, ${how} avec 3 reps en réserve.`, ...lighter }
+  }
+  if (Math.min(...sets.map((s) => s.reps)) < ex.repMin) {
+    return { kind: 'down', text: `${lastTxt} → Charge un peu lourde : ${how} pour rester dans ${ex.repMin}–${ex.repMax} reps.`, ...lighter }
   }
   const enough = sets.length >= Math.min(2, ex.sets)
   if (enough && sets.every((s) => s.reps >= ex.repMax)) {
-    return { kind: 'up', text: `${lastTxt} → Passe à ${fmt(load + ex.increment, 2)} kg` }
+    if (rMin < rir.min) {
+      return { kind: 'reps', text: `${lastTxt} → Haut de la plage, mais trop près de l’échec : refais ${fmt(load, 2)} kg avec RIR ${rir.label} avant de monter.`, ...same }
+    }
+    const goal = ex.repMax + EXTRA_REPS
+    if (load > 0 && ex.increment / load > BIG_JUMP && sets.some((s) => s.reps < goal)) {
+      return { kind: 'reps', text: `${lastTxt} → Le cran suivant est trop gros : reste à ${fmt(load, 2)} kg et monte jusqu’à ${goal} reps d’abord.`, ...same }
+    }
+    return { kind: 'up', text: `${lastTxt} → Passe à ${fmt(load + ex.increment, 2)} kg`, load: load + ex.increment, reps: ex.repMin }
   }
-  if (Math.min(...sets.map((s) => s.reps)) < ex.repMin) {
-    return { kind: 'down', text: `${lastTxt} → Charge un peu lourde : allège légèrement pour rester dans ${ex.repMin}–${ex.repMax} reps.` }
+  if (rMin < rir.min) {
+    return { kind: 'reps', text: `${lastTxt} → Trop près de l’échec : mêmes reps à ${fmt(load, 2)} kg avec RIR ${rir.label}, sans en ajouter.`, ...same }
   }
-  return { kind: 'reps', text: `${lastTxt} → Vise +1 rep à ${fmt(load, 2)} kg` }
+  return { kind: 'reps', text: `${lastTxt} → Vise +1 rep à ${fmt(load, 2)} kg`, ...same }
 }
 
 /** Exercices avec douleur sur les 2 dernières séances consécutives → kiné. */

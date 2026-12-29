@@ -1,5 +1,5 @@
 // Calculs du hub « Corps & Récup ». Tout est local ; chaque fonction renvoie null quand les données manquent.
-import type { CheckinSourced, DailySourced, DataSource, Db, LoadZones } from '../types'
+import type { CheckinSourced, DailySourced, DataSource, Db, LoadZones, StoredSource } from '../types'
 import { addDays, diffDays, range } from './dates'
 import { acwr, avg, clamp, dailyOf, isFocused, isHardSet, logHardSets, logSetCount, logsOn, readiness, sessionForDate, weekOf } from './calc'
 import { norm } from './csv'
@@ -17,12 +17,14 @@ export const DEFAULT_ZONES: LoadZones = {
 export const zonesOf = (db: Db): LoadZones => ({ ...DEFAULT_ZONES, ...db.settings.zones })
 
 // ---------- Provenance ----------
+export const toDataSource = (s: StoredSource): DataSource => (s === 'import_apple_health' || s === 'raccourci_ios' ? 'importe' : s)
+
 export const dailySource = (db: Db, date: string, f: DailySourced): DataSource | null =>
-  dailyOf(db, date)[f] === undefined ? null : dailyOf(db, date).sources?.[f] ?? 'saisi'
+  dailyOf(db, date)[f] === undefined ? null : toDataSource(dailyOf(db, date).sources?.[f] ?? 'saisi')
 
 export function checkinSource(db: Db, date: string, f: CheckinSourced): DataSource | null {
   const c = db.checkins[date]
-  return !c || c[f] === undefined ? null : c.sources?.[f] ?? c.source
+  return !c || c[f] === undefined ? null : toDataSource(c.sources?.[f] ?? c.source)
 }
 
 /** Badge d'une série : « Importé » si tout vient d'un import, « Saisi » si tout est manuel, les deux sinon. */
@@ -94,7 +96,19 @@ export function batteryScore(db: Db, today: string): number | null {
 
 // ---------- HRV & pouls ----------
 export function series(db: Db, today: string, n: number, f: 'hrv' | 'restingHr') {
-  return lastDays(today, n).map((date) => ({ date, value: db.checkins[date]?.[f] ?? null }))
+  const metric = f === 'hrv' ? hrvMetricOf(db, today) : null
+  return lastDays(today, n).map((date) => {
+    const c = db.checkins[date]
+    // SDNN et rMSSD ne se mélangent jamais dans une même courbe ni une même moyenne.
+    const other = metric !== null && (c?.hrvMetric === 'SDNN') !== (metric === 'SDNN')
+    return { date, value: other ? null : c?.[f] ?? null }
+  })
+}
+
+/** Méthode de la dernière HRV connue à cette date. */
+export function hrvMetricOf(db: Db, today: string): 'SDNN' | 'inconnue' {
+  const last = Object.keys(db.checkins).filter((d) => d <= today && db.checkins[d].hrv !== undefined).sort().pop()
+  return last && db.checkins[last].hrvMetric === 'SDNN' ? 'SDNN' : 'inconnue'
 }
 
 /** Compare la dernière valeur HRV à la référence personnelle (60 j). Moins de 7 mesures : pas de verdict. */

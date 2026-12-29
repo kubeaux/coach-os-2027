@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, Dumbbell, Minus, Pause, Play, Plus, ShieldAlert, Timer, Trash2, TrendingUp } from 'lucide-react'
+import { Check, ClipboardPaste, Dumbbell, Minus, Pause, Play, Plus, ShieldAlert, Timer, Trash2, TrendingUp } from 'lucide-react'
 import type { Db, ExerciseLog, ExerciseTpl, SessionTpl, SplitId, WorkoutLog } from '../types'
 import { useDb } from '../lib/store'
 import type { RestTimer } from '../lib/timer'
-import { fmtLong, fmtTime, todayStr } from '../lib/dates'
+import { fmtLong, fmtShort, fmtTime, todayStr } from '../lib/dates'
 import {
-  activeSessions, bestE1rm, e1rm, fmt, isFocused, lastPerformance, painAlerts, sessionForDate, suggest, targetRir, uid, weekOf,
+  activeSessions, bestE1rm, daysSinceExercise, e1rm, fmt, isFocused, lastPerformance, painAlerts, sessionForDate, suggest, targetRir, uid, weekOf,
 } from '../lib/calc'
-import { Alert, Badge, Btn, Card, Confirm, PageTitle, inputCls } from '../components/ui'
+import { Alert, Badge, Btn, Card, Confirm, CopyButton, Modal, PageTitle, inputCls } from '../components/ui'
+import NotesImport from '../components/NotesImport'
+import { buildSheet, sheetDate } from '../lib/notes'
 
 const REST_CHOICES = [90, 120, 150, 180]
 const autoRest = (e: ExerciseTpl) => (e.kind === 'poly' ? 150 : 120)
@@ -131,6 +133,8 @@ export default function LiveTab({ request, clearRequest, timer }: { request: str
   const [auto, setAuto] = useState(true)
   const [confirm, setConfirm] = useState<'finish-empty' | 'discard' | null>(null)
   const [summary, setSummary] = useState<WorkoutLog | null>(null)
+  const [notesOpen, setNotesOpen] = useState(false)
+  const [imported, setImported] = useState(0)
   const started = useRef(false)
 
   const startSession = (s: SessionTpl) => {
@@ -164,7 +168,7 @@ export default function LiveTab({ request, clearRequest, timer }: { request: str
 
   const defaultDraft = (log: ExerciseLog, tpl: ExerciseTpl): Draft => {
     const last = lastPerformance(db, { id: log.exId, name: log.name })
-    const sug = suggest(last?.ex, tpl, week)
+    const sug = suggest(last?.ex, tpl, week, daysSinceExercise(db, { id: log.exId, name: log.name }, today))
     const done = log.sets
     let load = ''
     let reps = ''
@@ -172,10 +176,8 @@ export default function LiveTab({ request, clearRequest, timer }: { request: str
       load = String(done[done.length - 1].load)
       reps = String(done[done.length - 1].reps)
     } else if (last) {
-      const l = Math.max(...last.ex.sets.map((s) => s.load))
-      const nextLoad = sug.kind === 'up' ? l + tpl.increment : l
-      load = String(nextLoad).replace('.', ',')
-      reps = String(sug.kind === 'up' ? tpl.repMin : last.ex.sets[0]?.reps ?? tpl.repMin)
+      load = String(sug.load ?? '')
+      reps = String(sug.reps ?? tpl.repMin)
     }
     return { load: load.replace('.', ','), reps, rir: rir.max, pain: false }
   }
@@ -260,7 +262,24 @@ export default function LiveTab({ request, clearRequest, timer }: { request: str
           </div>
           <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">Échauffement progressif avant la première série dure : il n’est pas compté dans le journal.</p>
         </Card>
+        <Card title="Ma fiche pour la salle">
+          <p className="mb-3 text-sm text-slate-600 dark:text-slate-400">Copie la fiche dans Notion : exercices et charges conseillées. Note ton RIR à la salle, puis recolle-la ci-dessous.</p>
+          <div className="flex flex-wrap gap-2">
+            {sessions.map((s) => {
+              const date = sheetDate(db, s, today)
+              return <CopyButton key={s.id} variant="soft" label={`${s.name} · ${fmtShort(date)}`} doneLabel="Fiche copiée !" getText={() => buildSheet(db, s, date)} />
+            })}
+          </div>
+        </Card>
+        <Card title="Séance déjà notée ailleurs ?">
+          <p className="mb-3 text-sm text-slate-600 dark:text-slate-400">Colle tes notes Notion : charges, reps, RIR et douleurs sont repris pour les prochains conseils.</p>
+          <Btn onClick={() => { setImported(0); setNotesOpen(true) }}><ClipboardPaste size={16} /> Coller mes notes</Btn>
+          {imported > 0 && <p className="mt-2 text-sm text-emerald-700 dark:text-emerald-400">{imported} séance{imported > 1 ? 's' : ''} ajoutée{imported > 1 ? 's' : ''}.</p>}
+        </Card>
         <TimerPanel timer={timer} />
+        <Modal open={notesOpen} wide title="Coller mes notes de séance" onClose={() => setNotesOpen(false)}>
+          <NotesImport onDone={(n) => { setImported(n); setNotesOpen(false) }} />
+        </Modal>
       </div>
     )
   }
@@ -284,7 +303,7 @@ export default function LiveTab({ request, clearRequest, timer }: { request: str
         const tpl = findTpl(db, live.sessionId, log.exId)
         if (!tpl) return null
         const last = lastPerformance(db, { id: log.exId, name: log.name })
-        const sug = suggest(last?.ex, tpl, week)
+        const sug = suggest(last?.ex, tpl, week, daysSinceExercise(db, { id: log.exId, name: log.name }, today))
         const dr = draftOf(log, tpl)
         const painHere = log.sets.some((s) => s.pain) || dr.pain
         const twice = history.find((h) => h.name === log.name && h.twice)

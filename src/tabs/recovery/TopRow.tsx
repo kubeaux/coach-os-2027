@@ -3,7 +3,7 @@ import type { JointStatus, JointZone } from '../../types'
 import { useDb } from '../../lib/store'
 import { WEEKDAYS, todayStr, weekdayOf } from '../../lib/dates'
 import { acwr, fmt, readiness } from '../../lib/calc'
-import { ZONE_LABEL, batteryDay, batteryScore, lastDays, readinessTag, recoveryTime } from '../../lib/recovery'
+import { ZONE_LABEL, batteryDay, batteryScore, lastDays, readinessTag, recoveryTime, checkinSource, dailySource } from '../../lib/recovery'
 import { ZonePills } from '../../components/ZonePills'
 import { Alert, Card } from '../../components/ui'
 import { CardHead, MUTED, Src, dayLetter } from './bits'
@@ -15,6 +15,8 @@ export default function TopRow() {
   const today = todayStr()
   const rd = readiness(db, today)
   const rec = recoveryTime(db)
+  // Readiness est un calcul ; « Importé » s'ajoute si une donnée du jour utilisée vient d'un import.
+  const fed = [dailySource(db, today, 'sleep'), checkinSource(db, today, 'morningEnergy'), checkinSource(db, today, 'stress')].includes('importe')
   const load = acwr(db, today)
   const pain = (Object.keys(db.soreness) as JointZone[]).filter((z) => db.soreness[z]?.status === 'douleur')
   const setZone = (z: JointZone, status: JointStatus) => update((d) => ({ ...d, soreness: { ...d.soreness, [z]: { ...d.soreness[z], status, date: today } } }))
@@ -39,7 +41,7 @@ export default function TopRow() {
             <div className="font-editorial mt-2 text-5xl leading-none">{rd.score ?? '—'}<span className="text-lg" style={MUTED}> / 100</span></div>
             {rd.score !== null ? (
               <>
-                <div className="mt-2 flex items-center gap-1.5 text-sm font-semibold">{readinessTag(rd.score)} <Src of="estime" /></div>
+                <div className="mt-2 flex items-center gap-1.5 text-sm font-semibold">{readinessTag(rd.score)} <Src of={['estime', fed ? 'importe' : null]} /></div>
                 <div className="mt-1 text-xs" style={MUTED}>Calculé avec : {rd.parts.map((p) => p.label.toLowerCase()).join(', ')}</div>
               </>
             ) : <div className="mt-2 text-xs" style={MUTED}>Saisis ton sommeil ou ton énergie du matin.</div>}

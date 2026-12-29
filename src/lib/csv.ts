@@ -453,6 +453,7 @@ export function applyDaily(db: Db, p: DailyPreview): Db {
         const key = k as 'restingHr' | 'hrv' | 'stress'
         c[key] = v
         c.sources[key] = 'importe'
+        if (key === 'hrv') delete c.hrvMetric
       }
       out = { ...out, checkins: { ...out.checkins, [date]: c } }
     }

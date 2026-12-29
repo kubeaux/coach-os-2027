@@ -4,7 +4,7 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import { ChartTip } from '../components/ChartTip'
 import type { DataSource, Db, Measure } from '../types'
 import { JOINT_ZONES } from '../types'
-import { ZONE_LABEL, checkinSource, sourcesIn } from '../lib/recovery'
+import { ZONE_LABEL, hrvMetricOf } from '../lib/recovery'
 import { METHOD_LABEL } from '../components/ScanModal'
 import { useDb } from '../lib/store'
 import { addDays, fmtFull, fmtLong, fmtShort, range, todayStr } from '../lib/dates'
@@ -88,7 +88,7 @@ function buildCheckin(db: Db, today: string): string {
   const nW = days.filter((d) => dailyOf(db, d).weight !== undefined).length
   const dW = w !== null && wp !== null ? w - wp : null
   L.push(`- Moyenne 7 j : ${fmt(w, 2)} kg (S-1 : ${fmt(wp, 2)} kg) → variation ${signed(dW, 2, ' kg')}${dW !== null && wp ? ` soit ${signed((dW / wp) * 100, 2, ' %')} / sem. (cible +0,25 à +0,5 %)` : ''}`)
-  L.push(`- Pesées saisies : ${nW}/7 · pesées : ${days.map((d) => dailyOf(db, d).weight).filter((x) => x !== undefined).map((x) => fmt(x as number, 1)).join(', ') || '—'}`)
+  L.push(`- Pesées : ${nW}/7 · valeurs : ${days.map((d) => dailyOf(db, d).weight).filter((x) => x !== undefined).map((x) => fmt(x as number, 1)).join(', ') || '—'}`)
   L.push('')
   L.push('## Récupération & activité')
   const sl = avg(days.map((d) => dailyOf(db, d).sleep).filter((x): x is number => x !== undefined))
@@ -115,9 +115,16 @@ function buildCheckin(db: Db, today: string): string {
   const load = acwr(db, today)
   L.push(`- Ratio de charge ACWR (calculé depuis les séances) : ${load.ratio === null ? 'pas assez d’historique (4 semaines nécessaires)' : `${fmt(load.ratio, 2)} · ${load.label}`}`)
   for (const [key, label, unit] of [['hrv', 'HRV', 'ms'], ['restingHr', 'Pouls au repos', 'bpm']] as const) {
-    const vals = days.map((d) => db.checkins[d]?.[key]).filter((x): x is number => x !== undefined)
-    const src = sourcesIn(days.map((d) => checkinSource(db, d, key))).map((s) => SOURCE_TEXT[s]).join(' et ')
-    L.push(`- ${label}, moyenne 7 j : ${vals.length ? `${fmt(avg(vals), 0)} ${unit} (${vals.length} mesure(s), ${src})` : 'non renseigné'}`)
+    const metric = key === 'hrv' ? hrvMetricOf(db, today) : null
+    const kept = days.filter((d) => db.checkins[d]?.[key] !== undefined && (metric === null || (db.checkins[d].hrvMetric === 'SDNN') === (metric === 'SDNN')))
+    const vals = kept.map((d) => db.checkins[d][key] as number)
+    // Origine exacte : un import Apple Santé se distingue d'un fichier CSV.
+    const src = [...new Set(kept.map((d) => {
+      const raw = db.checkins[d].sources?.[key] ?? db.checkins[d].source
+      return raw === 'import_apple_health' || raw === 'raccourci_ios' ? 'importé Apple Santé' : SOURCE_TEXT[raw]
+    }))].join(' et ')
+    const name = !vals.length ? label : metric === 'SDNN' ? 'HRV SDNN' : metric ? 'HRV (méthode non précisée)' : label
+    L.push(`- ${name} moy. 7 j : ${vals.length ? `${fmt(avg(vals), 0)} ${unit} (${vals.length} mesure(s)) · ${src}` : 'non renseigné'}`)
   }
   const scans = [...db.bodyScans].filter((s) => s.date <= today).sort((a, b) => a.date.localeCompare(b.date))
   for (const [key, label, unit] of [['bodyFatPct', 'Masse grasse', '%'], ['leanMassKg', 'Masse maigre', 'kg']] as const) {
@@ -128,7 +135,7 @@ function buildCheckin(db: Db, today: string): string {
       continue
     }
     const prev = list.slice(0, -1).filter((s) => s.method === last.method).pop()
-    const how = [last.method ? METHOD_LABEL[last.method] : null, SOURCE_TEXT[last.source]].filter(Boolean).join(', ')
+    const how = [last.method ? METHOD_LABEL[last.method] : null, last.origin ? 'importé Apple Santé' : SOURCE_TEXT[last.source]].filter(Boolean).join(', ')
     L.push(`- ${label} : ${fmt(last[key], 1)} ${unit} le ${fmtShort(last.date)} (${how})${prev ? ` · ${signed(last[key]! - prev[key]!, 1, unit === '%' ? ' pt' : ` ${unit}`)} depuis le ${fmtShort(prev.date)}` : ''}`)
   }
   const zones = JOINT_ZONES.flatMap((z) => {
