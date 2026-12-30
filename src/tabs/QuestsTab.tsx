@@ -7,6 +7,8 @@ import { uid } from '../lib/calc'
 import { PILLARS, totalXp, xpEvents } from '../lib/hunter'
 import { parseQuickAdd, type Parsed } from '../lib/quickAdd'
 import { SyncButton } from '../components/RemindersPanel'
+import TaskSyncBadge from '../components/TaskSyncBadge'
+import { useTaskToggle } from '../lib/taskSync'
 import HabitsPanel, { CheckBox } from '../components/HabitsPanel'
 import { top3Count } from '../lib/habits'
 import { Btn, Card, Field, PageTitle, inputCls } from '../components/ui'
@@ -77,8 +79,7 @@ export default function QuestsTab() {
   const later = db.tasks.filter((t) => !t.done && t.dueDate && t.dueDate > today).sort((a, b) => a.dueDate!.localeCompare(b.dueDate!))
   const xp = totalXp(xpEvents(db, today))
 
-  const checkTask = (id: string, done: boolean) =>
-    update((d) => ({ ...d, tasks: d.tasks.map((t) => (t.id !== id ? t : { ...t, done, doneAt: done ? today : undefined, updatedAt: new Date().toISOString() })) }))
+  const checkTask = useTaskToggle()
   const removeTask = (task: Task) =>
     update((d) => ({
       ...d,
@@ -105,13 +106,16 @@ export default function QuestsTab() {
                 <ul className="divide-y divide-[color:var(--border-soft)]">
                   {list.map((t) => (
                     <li key={t.id} className="flex items-center gap-2 py-2">
-                      <CheckBox on={t.done} onClick={() => checkTask(t.id, !t.done)} label={t.title} />
-                      <span className={`min-w-0 flex-1 text-sm ${t.done ? 'line-through opacity-60' : ''}`}>
+                      <CheckBox on={t.done} onClick={() => checkTask(t, !t.done)} label={t.title} />
+                      <span className="min-w-0 flex-1 text-sm">
+                        <span className={`block ${t.done ? 'line-through opacity-60' : ''}`}>
                         {t.title}
                         <span className="muted block text-xs">
                           {t.xpReward} XP{t.dueTime ? ` · ${t.dueTime}` : ''}{t.dueDate && t.dueDate < today && !t.done ? ` · en retard (${fmtShort(t.dueDate)})` : ''}
                           {t.syncToPhone ? <Smartphone size={11} className="ml-1 inline" aria-label="Synchronisée avec l’iPhone" /> : null}
                         </span>
+                        </span>
+                        <TaskSyncBadge task={t} />
                       </span>
                       {!t.syncToPhone && !t.externalId && !t.done && (
                         <button className={iconBtn} aria-label={`Envoyer ${t.title} sur l’iPhone`} onClick={() => update((d) => ({ ...d, tasks: d.tasks.map((x) => (x.id === t.id ? { ...x, syncToPhone: true } : x)) }))}><Smartphone size={14} /></button>

@@ -1,4 +1,5 @@
 // Statut : score du jour, Top 3 et prochaine action Classe Libre.
+import type { ReactNode } from 'react'
 import { Clapperboard, Target, X } from 'lucide-react'
 import type { TabId } from '../types'
 import { useDb } from '../lib/store'
@@ -7,10 +8,13 @@ import { dayScore, isActive, isAutoDone, isChecked, checkValue, top3Count, withV
 import { countdown, currentRound, nextAction, roundDate } from '../lib/classeLibre'
 import { hasFlorent } from '../lib/schedule'
 import { CheckBox } from './HabitsPanel'
+import TaskSyncBadge from './TaskSyncBadge'
+import { useTaskToggle } from '../lib/taskSync'
 import { Btn, Card, inputCls } from './ui'
 
 export default function DayCard({ goTab }: { goTab: (t: TabId) => void }) {
   const { db, update } = useDb()
+  const checkTask = useTaskToggle()
   const today = todayStr()
   const score = dayScore(db, today)
   const tasks = db.tasks.filter((t) => t.top3 === today)
@@ -31,10 +35,10 @@ export default function DayCard({ goTab }: { goTab: (t: TabId) => void }) {
   }
   const remove = (kind: 'tasks' | 'quests', id: string) => update((d) => ({ ...d, [kind]: d[kind].map((x) => (x.id === id ? { ...x, top3: undefined } : x)) }))
 
-  const line = (key: string, on: boolean, title: string, check: () => void, drop: () => void) => (
+  const line = (key: string, on: boolean, title: string, check: () => void, drop: () => void, badge?: ReactNode) => (
     <li key={key} className="flex items-center gap-2 py-1.5">
       <CheckBox on={on} onClick={check} label={title} />
-      <span className={`min-w-0 flex-1 text-sm ${on ? 'line-through opacity-60' : ''}`}>{title}</span>
+      <span className="min-w-0 flex-1 text-sm"><span className={on ? 'line-through opacity-60' : ''}>{title}</span>{badge}</span>
       <button aria-label={`Retirer ${title} du Top 3`} className="muted rounded-lg p-1" onClick={drop}><X size={13} /></button>
     </li>
   )
@@ -47,7 +51,7 @@ export default function DayCard({ goTab }: { goTab: (t: TabId) => void }) {
 
       <h3 className="muted mt-3 text-xs font-semibold tracking-widest uppercase">Top 3 du jour</h3>
       <ul>
-        {tasks.map((t) => line(t.id, t.done, t.title, () => update((d) => ({ ...d, tasks: d.tasks.map((x) => (x.id === t.id ? { ...x, done: !t.done, doneAt: t.done ? undefined : today, updatedAt: new Date().toISOString() } : x)) })), () => remove('tasks', t.id)))}
+        {tasks.map((t) => line(t.id, t.done, t.title, () => checkTask(t, !t.done), () => remove('tasks', t.id), <TaskSyncBadge task={t} />))}
         {quests.map((q) => {
           const on = isChecked(db, q, today)
           return line(q.id, on, q.title, () => { if (!isAutoDone(db, q, today)) { const v = on ? 0 : checkValue(q); update((d) => ({ ...d, quests: d.quests.map((x) => (x.id === q.id ? withValue(x, today, v) : x)) })) } }, () => remove('quests', q.id))

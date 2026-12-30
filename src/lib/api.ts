@@ -213,5 +213,7 @@ export interface PlannerReport {
 const postJson = (url: string) => req(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
 export const remindersStatus = async () => parse<RemindersStatus>(await req('/api/reminders/status'))
 export const remindersSync = async () => parse<SyncReport>(await postJson('/api/reminders/sync'))
+export const remindersToggle = async (body: { taskId: string; externalId?: string; done: boolean }) =>
+  parse<{ ok: boolean }>(await req('/api/reminders/toggle', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }))
 export const plannerPreview = async () => parse<PlannerReport>(await req('/api/planner/preview'))
 export const plannerImport = async () => parse<PlannerReport>(await postJson('/api/planner/import'))

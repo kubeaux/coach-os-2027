@@ -34,7 +34,8 @@ export const SCRIPTS = {
         }
         const rem = app.Reminder(props)
         list.reminders.push(rem)
-        out.created.push({ taskId: c.taskId, id: rem.id() })
+        if (c.completed) rem.completed = true
+        out.created.push({ taskId: c.taskId, id: rem.id(), completed: !!c.completed })
       } catch (e) { out.errors++ }
     })
     p.completes.forEach((c) => {
@@ -44,6 +45,35 @@ export const SCRIPTS = {
       } catch (e) { out.errors++ }
     })
     return out`,
+  // Une seule tâche, tout de suite. Recherche par identifiant exact parmi TOUS les rappels, terminés compris.
+  toggle: `
+    let found = app.lists.whose({ name: p.list })
+    if (found.length === 0) {
+      if (p.id) return { error: 'list' }
+      app.lists.push(app.List({ name: p.list }))
+      found = app.lists.whose({ name: p.list })
+    }
+    const list = found[0]
+    let id = p.id
+    if (!id) {
+      // Jamais envoyée : on reprend un rappel portant déjà son marqueur, sinon on le crée.
+      const i = list.reminders.body().indexOf(p.create.body)
+      if (i >= 0) id = list.reminders.id()[i]
+      else {
+        const props = { name: p.create.name, body: p.create.body }
+        if (p.create.date) {
+          const d = p.create.date.split('-').map(Number)
+          const t = p.create.time ? p.create.time.split(':').map(Number) : null
+          if (t) props.dueDate = new Date(d[0], d[1] - 1, d[2], t[0], t[1])
+          else props.alldayDueDate = new Date(d[0], d[1] - 1, d[2], 0, 0)
+        }
+        const rem = app.Reminder(props)
+        list.reminders.push(rem)
+        id = rem.id()
+      }
+    } else if (list.reminders.id().indexOf(id) < 0) return { error: 'missing' }
+    list.reminders.byId(id).completed = p.done
+    return { id: id, completed: list.reminders.byId(id).completed() }`,
 }
 
 export const wrap = (body) => `function run(argv) {
@@ -97,6 +127,14 @@ function fromRemote(item) {
     dueDate: due ? localDate(due) : undefined,
     dueTime: timed ? `${pad(timed.getHours())}:${pad(timed.getMinutes())}` : undefined,
   }
+}
+
+const newReminder = (t) => ({ taskId: t.id, name: t.title, body: MARK + t.id, date: t.dueDate ?? '', time: t.dueDate ? (t.dueTime ?? '') : '' })
+
+/** Rappels a confirmé l'état `done` : la tâche n'est « propre » que si elle n'a pas rechangé entre-temps. */
+function confirmed(t, done) {
+  t.syncedDone = done
+  if (t.dirtyForReminders && t.done === done) t.dirtyForReminders = false
 }
 
 /**
@@ -164,6 +202,12 @@ export function mergeReminders(db, items, { listName, now = new Date() }) {
 
     if (t.done === item.completed) {
       t.syncedDone = t.done
+      if (t.dirtyForReminders) t.dirtyForReminders = false
+      continue
+    }
+    // Cochée ou décochée ici et pas encore transmise : l'état local l'emporte toujours.
+    if (t.dirtyForReminders) {
+      completes.push({ id: item.id, completed: t.done })
       continue
     }
     const phoneWins = t.syncedDone === undefined ? (item.modificationDate ?? '') > (t.updatedAt ?? '') : item.completed !== t.syncedDone
@@ -176,12 +220,16 @@ export function mergeReminders(db, items, { listName, now = new Date() }) {
   for (const t of tasks) {
     if (t.externalId) {
       // Disparue de la liste (supprimée sur l'iPhone) : on garde la tâche, sans la recréer.
-      if (t.externalList === listName && t.syncToPhone && !seen.has(t.id)) {
-        t.syncToPhone = false
-        report.unlinked++
+      if (t.externalList === listName && !seen.has(t.id)) {
+        // Plus rien à pousser vers un rappel supprimé.
+        if (t.dirtyForReminders) t.dirtyForReminders = false
+        if (t.syncToPhone) {
+          t.syncToPhone = false
+          report.unlinked++
+        }
       }
-    } else if (t.syncToPhone && !t.done) {
-      creates.push({ taskId: t.id, name: t.title, body: MARK + t.id, date: t.dueDate ?? '', time: t.dueDate ? (t.dueTime ?? '') : '' })
+    } else if (t.syncToPhone && (!t.done || t.dirtyForReminders)) {
+      creates.push({ ...newReminder(t), completed: t.done })
     }
   }
 
@@ -196,12 +244,13 @@ export function applyResults(db, result, listName) {
   const ignoredIds = [...before]
   for (const c of result.created) {
     const t = tasks.find((x) => x.id === c.taskId)
-    if (t) Object.assign(t, { externalId: c.id, externalList: listName, externalSource: t.externalSource ?? 'apple_reminders', syncedDone: false })
+    if (t) Object.assign(t, { externalId: c.id, externalList: listName, externalSource: t.externalSource ?? 'apple_reminders' })
+    if (t) confirmed(t, !!c.completed)
     else ignoredIds.push(c.id) // supprimée pendant l'envoi
   }
   for (const c of result.completed) {
     const t = tasks.find((x) => x.externalId === c.id)
-    if (t) t.syncedDone = c.completed
+    if (t) confirmed(t, c.completed)
   }
   const changed = JSON.stringify(tasks) !== JSON.stringify(db.tasks) || ignoredIds.length !== before.length
   return { db: { ...db, tasks, remindersSettings: { ...db.remindersSettings, ignoredIds } }, changed }
@@ -212,6 +261,13 @@ export function applyResults(db, result, listName) {
  */
 export function createRemindersBridge({ readDb, writeDb, platform = process.platform, run = runJxa, disabled = false }) {
   let busy = null
+  // Synchro complète et bascule immédiate passent l'une après l'autre : jamais deux créations du même rappel.
+  let queue = Promise.resolve()
+  const exclusive = (job) => {
+    const next = queue.then(job)
+    queue = next.catch(() => {})
+    return next
+  }
   let lastSyncAt = null
   let lastError = ''
 
@@ -255,7 +311,7 @@ export function createRemindersBridge({ readDb, writeDb, platform = process.plat
   function sync() {
     const reason = unsupported()
     if (reason) return Promise.reject(fail(reason, 400))
-    busy ??= doSync()
+    busy ??= exclusive(doSync)
       .then((r) => {
         lastSyncAt = new Date().toISOString()
         lastError = ''
@@ -269,5 +325,45 @@ export function createRemindersBridge({ readDb, writeDb, platform = process.plat
     return busy
   }
 
-  return { status, sync }
+  async function doToggle({ taskId, externalId, done }) {
+    const db = readDb()
+    const listName = listNameOf(db)
+    const task = db.tasks.find((t) => (taskId ? t.id === taskId : t.externalId === externalId))
+    if (taskId && !task) throw fail('Tâche introuvable dans CoachOS : recharge la page.', 404)
+    const id = task?.externalId ?? externalId ?? ''
+    if (!id && !task?.syncToPhone) throw fail('Cette tâche n’est pas reliée à Rappels.', 400)
+    const out = await run('toggle', { list: listName, id, done, ...(id ? {} : { create: newReminder(task) }) })
+    if (out.error === 'list') throw fail(`La liste « ${listName} » est introuvable dans Rappels.`, 404)
+    if (out.error === 'missing') throw fail(`Rappel introuvable dans la liste « ${listName} » : supprimé ou déplacé sur l’iPhone.`, 404)
+    if (out.completed !== done) throw fail('Rappels n’a pas pris en compte la modification.')
+
+    const fresh = readDb()
+    const tasks = fresh.tasks.map((t) => ({ ...t }))
+    const t = tasks.find((x) => (task ? x.id === task.id : x.externalId === out.id))
+    if (t) {
+      Object.assign(t, { externalId: out.id, externalList: listName, externalSource: t.externalSource ?? 'apple_reminders' })
+      confirmed(t, done)
+      if (JSON.stringify(tasks) !== JSON.stringify(fresh.tasks)) writeDb({ ...fresh, tasks })
+    } else if (task) {
+      // Supprimée pendant l'envoi : la prochaine synchro ne doit pas la recréer.
+      writeDb({ ...fresh, remindersSettings: { ...fresh.remindersSettings, ignoredIds: [...(fresh.remindersSettings?.ignoredIds ?? []), out.id] } })
+    }
+    return { ok: true, id: out.id, completed: done }
+  }
+
+  function toggle(input) {
+    const reason = unsupported()
+    if (reason) return Promise.reject(fail(reason, 400))
+    return exclusive(() => doToggle(input))
+      .then((r) => {
+        lastError = ''
+        return r
+      })
+      .catch((e) => {
+        lastError = e.french ? e.message : 'Envoi vers Rappels impossible.'
+        throw e
+      })
+  }
+
+  return { status, sync, toggle }
 }

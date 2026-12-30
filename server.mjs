@@ -319,8 +319,8 @@ function requireToken(req, res, next) {
 }
 
 app.post('/api/apple-health/ingest', requireToken, express.json({ limit: '1mb', type: () => true }), (req, res, next) => {
-  // TEMPORAIRE (diagnostic Raccourcis iOS) : à retirer une fois le raccourci au point.
-  console.log('[INGEST BODY]', JSON.stringify(req.body))
+  // Diagnostic Raccourcis iOS, sur demande : DEBUG_INGEST=1 npm start
+  if (process.env.DEBUG_INGEST === '1') console.log('[INGEST BODY]', JSON.stringify(req.body))
   try {
     const { date, day, ignored, sourceName } = normalizeShortcutPayload(req.body)
     if (day.steps !== undefined) Object.assign(day, { stepsBySource: { [sourceName]: day.steps }, stepSource: sourceName })
@@ -433,6 +433,17 @@ app.post('/api/reminders/sync', async (req, res, next) => {
   if (!req.is('application/json')) return res.status(415).json({ error: 'Requête refusée.' })
   try {
     res.json(await reminders.sync())
+  } catch (e) {
+    next(e)
+  }
+})
+app.post('/api/reminders/toggle', express.json({ limit: '4kb' }), async (req, res, next) => {
+  if (!req.is('application/json')) return res.status(415).json({ error: 'Requête refusée.' })
+  const { taskId, externalId, done } = req.body ?? {}
+  const text = (v) => typeof v === 'string' && v.length > 0 && v.length <= 300
+  if (typeof done !== 'boolean' || !(text(taskId) || text(externalId))) return res.status(400).json({ error: 'Demande invalide : indique la tâche et son état (done).' })
+  try {
+    res.json(await reminders.toggle({ taskId: text(taskId) ? taskId : undefined, externalId: text(externalId) ? externalId : undefined, done }))
   } catch (e) {
     next(e)
   }

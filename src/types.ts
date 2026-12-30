@@ -456,6 +456,8 @@ export interface Task {
   top3?: string
   /** Dernier état coché commun avec Rappels. */
   syncedDone?: boolean
+  /** Cochée ou décochée ici, pas encore confirmée par Rappels. */
+  dirtyForReminders?: boolean
   updatedAt?: string
 }
 export interface GoalStep {
