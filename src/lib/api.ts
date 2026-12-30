@@ -1,4 +1,5 @@
-import { WEEK_DAYS, type Db, type VideoFrame, type WeeklyMenu } from '../types'
+import v3Defaults from '../../server/v3-defaults.json'
+import { WEEK_DAYS, type Db, type V3State, type VideoFrame, type WeeklyMenu } from '../types'
 
 /** fetch avec un message d'erreur français (jamais « Failed to fetch »). */
 async function req(input: string, init?: RequestInit): Promise<Response> {
@@ -61,7 +62,7 @@ export async function saveDb(db: Db, { force = false } = {}): Promise<void> {
   adoptRevision(res.headers.get('X-Coach-Rev') ?? '')
 }
 
-export async function uploadImage(kind: 'photo' | 'meal', file: File): Promise<string> {
+export async function uploadImage(kind: 'photo' | 'meal' | 'vision', file: File): Promise<string> {
   const fd = new FormData()
   fd.append('file', file)
   const res = await req(`/api/upload/${kind}`, { method: 'POST', body: fd })
@@ -150,7 +151,19 @@ export function normalizeDb(raw: Db): Db {
       weeklyNote: d.coachNotes?.weeklyNote ?? '',
       weeklyNoteUpdatedAt: d.coachNotes?.weeklyNoteUpdatedAt ?? null,
     },
+    ...normalizeV3(d),
   }
+}
+
+/** Même règle que migrateCoachDb : utile tant qu'un serveur pas encore redémarré ne fournit pas les clés V3. */
+function normalizeV3(d: Db): V3State {
+  const out: Record<string, unknown> = {}
+  for (const [key, empty] of Object.entries(structuredClone(v3Defaults))) {
+    const value: unknown = d[key as keyof V3State]
+    const isObject = (v: unknown) => v !== null && typeof v === 'object' && !Array.isArray(v)
+    out[key] = isObject(empty) && isObject(value) ? { ...(empty as object), ...(value as object) } : (value ?? empty)
+  }
+  return out as unknown as V3State
 }
 
 function normalizeMenu(m: WeeklyMenu | undefined): WeeklyMenu {
@@ -173,3 +186,30 @@ export async function fetchOrphans(): Promise<OrphanReport> {
 export async function cleanOrphans(): Promise<{ deleted: number; freed: number }> {
   return parse(await req('/api/orphans/clean', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }))
 }
+
+// ---------- Apple Rappels & ancien planner ----------
+export interface RemindersStatus {
+  supported: boolean
+  access: boolean
+  listName: string
+  lastSyncAt: string | null
+  lastError: string
+  message: string
+}
+export interface SyncReport {
+  imported: number
+  checkedFromPhone: number
+  uncheckedFromPhone: number
+  pushed: number
+  unlinked: number
+}
+export interface PlannerReport {
+  found: boolean
+  added: Record<string, number>
+  skipped: string[]
+}
+const postJson = (url: string) => req(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+export const remindersStatus = async () => parse<RemindersStatus>(await req('/api/reminders/status'))
+export const remindersSync = async () => parse<SyncReport>(await postJson('/api/reminders/sync'))
+export const plannerPreview = async () => parse<PlannerReport>(await req('/api/planner/preview'))
+export const plannerImport = async () => parse<PlannerReport>(await postJson('/api/planner/import'))

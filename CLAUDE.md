@@ -95,3 +95,18 @@
 - Ne JAMAIS écraser une valeur saisie manuellement (`source === 'saisi'`) sauf option explicite `overwriteManual: true`.
 - Toujours mettre à jour les valeurs précédemment importées (`source === 'import_apple_health' | 'raccourci_ios'`).
 - Préserver `backup`/écriture atomique `.tmp` + `renameSync` sur `coach-db.json`.
+
+## Refonte V3 — Système Unifié (Solo Leveling + Jarvis + Planner 2027)
+- **Navigation épurée en 6 onglets max** (ne pas empiler 15 onglets) :
+  1. `Statut` (fenêtre Sung Jin-Woo : Niveau global, XP, 7 attributs, Roue d'équilibre de vie, Briefing Jarvis du jour, Readiness, Slider énergie)
+  2. `Quêtes` (Quêtes quotidiennes, Ajout rapide langage naturel, To-Do Matin/Après-midi/Soir synchronisée avec Apple Rappels macOS, Objectifs 2027 découpés en jalons, Vision Board, Calendrier hebdo/mensuel)
+  3. `Corps` (Double silhouette SVG avant/arrière qui s'illumine en mode `Charge` ou `Rang`, fenêtres `7j / 30j / 365j`, Checkpoints de test & Rangs `E → S → National`, Potentiel naturel Casey Butt & FFMI, accès `Séance Live`, `Labo Vidéo`, `Photos 14j`, `Corps & Récup`)
+  4. `Nutrition` (Hub Fueling V2 + nouveau sous-onglet `Végé & Micronutriments` : légumes/fruits, fibres, diversité plantes/semaine, ratio protéines végé/animales, tags recettes, compléments quotidiens)
+  5. `Projets & Finances` (Acting Lab / 11 lois / auditions, Contenu vidéo, Études/Pro, Finances & no-spend days)
+  6. `Système` (Year in Dots / nuage d'activité lumineux, Rapport 4 semaines, Export/Import JSON, Pont Apple Santé, Pont Apple Rappels, Science & fiches `knowledge/`)
+- **Esthétique hybride maîtrisée** :
+  - Garde le confort éditorial V2 (cartes propres, lisibilité `Inter` + `tabular-nums`, titres `Instrument Serif`).
+  - Ajoute un **mode thème sélectionnable** dans le header : `Papier Chaud` (V2 actuel) | `Système (Solo Leveling)` (fond obsidienne `#0B0F17`, accents bleu néon `#38BDF8` / ambre or `#F59E0B`, bordures fines lumineuses discrètes) — le mode choisi s'applique immédiatement partout.
+- **Sécurité & Migration non destructive** :
+  - Étendre `migrateCoachDb(raw)` pour ajouter proprement sans rien effacer : `xp`, `level`, `hunterStats`, `checkpoints`, `frameMeasurements` (`heightCm`, `wristCm`, `ankleCm`), `quests`, `tasks` (`id`, `title`, `period: 'matin' | 'aprem' | 'soir'`, `dueDate`, `done`, `xpReward`, `pillar`, `externalId`, `externalSource`), `goals2027`, `vegeLogs` (`date`, `vegFruitPortions`, `fiberGrams`, `plants`: `string[]`, `supplementsTaken`: `string[]`), `supplementsCatalog`, `actingLab`, `contentPipeline`, `finances`, `visionBoard`, `monthlyResets`, `remindersSettings`.
+  - Si `~/dev/planner-2027/data/db.json` existe, fournir un script/endpoint d'import optionnel en lecture seule (ne jamais le supprimer).

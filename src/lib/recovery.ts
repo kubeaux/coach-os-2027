@@ -149,7 +149,7 @@ export function diagnosis(db: Db, today: string): Diagnosis {
   if (hrv?.label === 'Bas' && hrv.date === today) return { title: 'HRV sous ta référence — reste prudent, garde une marge.', detail: 'Une seule mesure basse ne dit pas tout : regarde la tendance.' }
   if (load.tone === 'red') return { title: 'Charge élevée cette semaine — pas de série en plus aujourd’hui.', detail: 'Ton volume sur 7 jours dépasse nettement ta moyenne des 4 semaines.' }
   if (rd === null) return { title: 'Point enregistré — ajoute sommeil ou énergie pour un diagnostic.', detail: 'Sans ces deux repères, aucun score n’est calculé.' }
-  if (rd < 50) return { title: 'Récupération prioritaire — allège la journée.', detail: `Readiness à ${rd} / 100.` }
+  if (rd < 60) return { title: 'Récupération prioritaire — allège la journée.', detail: `Readiness à ${rd} / 100.` }
   if (rd < 75) return { title: 'Forme correcte — reste dans le plan, sans records.', detail: `Readiness à ${rd} / 100.` }
   const nerve = hrv?.label === 'Équilibré' && hrv.date === today ? 'Système nerveux équilibré' : 'Bons signaux ce matin'
   return { title: `${nerve} — feu vert${session ? ' pour ta séance' : ''}.`, detail: `Readiness à ${rd} / 100.` }

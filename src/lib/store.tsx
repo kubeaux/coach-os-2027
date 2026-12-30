@@ -12,6 +12,7 @@ interface Ctx {
   saveError: string
   /** Relit la base si elle a changé sur le disque (import Apple Santé). */
   refresh: () => Promise<void>
+  settle: () => Promise<void>
 }
 
 const DbContext = createContext<Ctx | null>(null)
@@ -121,6 +122,20 @@ export function DbProvider({ children }: { children: ReactNode }) {
     }
   }, [refresh])
 
+  // La synchro Rappels écrit côté serveur : une page restée ouverte doit la voir.
+  useEffect(() => {
+    const poll = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && ref.current?.remindersSettings.enabled) void refresh()
+    }, 60_000)
+    return () => window.clearInterval(poll)
+  }, [refresh])
+
+  /** Attend la fin des enregistrements en cours (5 s au plus). */
+  const settle = useCallback(async () => {
+    for (let i = 0; i < 50 && (dirty.current || inflight.current); i++) await new Promise((r) => window.setTimeout(r, 100))
+    if (dirty.current || inflight.current) throw new Error('Enregistrement en cours impossible : réessaie dans un instant.')
+  }, [])
+
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
       if (dirty.current || inflight.current) e.preventDefault()
@@ -146,5 +161,5 @@ export function DbProvider({ children }: { children: ReactNode }) {
   if (!db) {
     return <div className="min-h-screen flex items-center justify-center text-slate-600 dark:text-slate-400">Chargement de tes données…</div>
   }
-  return <DbContext.Provider value={{ db, update, saveState, saveError, refresh }}>{children}</DbContext.Provider>
+  return <DbContext.Provider value={{ db, update, saveState, saveError, refresh, settle }}>{children}</DbContext.Provider>
 }

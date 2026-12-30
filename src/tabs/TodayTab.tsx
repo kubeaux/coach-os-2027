@@ -90,7 +90,7 @@ export default function TodayTab({ goLive, goTab }: { goLive: (id: string) => vo
 
   // ---------- Titre éditorial dynamique ----------
   const score = rd.score
-  const low = hasMorning && ((d.sleep !== undefined && d.sleep < 6) || (d.fatigue !== undefined && d.fatigue <= 2) || (score !== null && score < 50))
+  const low = hasMorning && ((d.sleep !== undefined && d.sleep < 6) || (d.fatigue !== undefined && d.fatigue <= 2) || (score !== null && score < 60))
   let line1: string
   let line2: string
   if (!hasMorning) {
@@ -158,14 +158,16 @@ export default function TodayTab({ goLive, goTab }: { goLive: (id: string) => vo
           <Badge tone="green">{settings.phase}</Badge>
           <Badge tone="slate">{weekLabel}</Badge>
         </div>
-        <button
-          onClick={() => update((x) => ({ ...x, settings: { ...x.settings, darkMode: !dark } }))}
-          className="absolute top-0 right-0 flex h-10 w-10 items-center justify-center rounded-full border border-[color:var(--border-soft)] bg-[color:var(--card-light)] text-slate-700 hover:bg-black/5 dark:text-slate-200 dark:hover:bg-white/10"
-          aria-label={dark ? 'Passer en mode jour' : 'Passer en mode nuit'}
-          title={dark ? 'Mode jour' : 'Mode nuit'}
-        >
-          {dark ? <Sun size={18} /> : <Moon size={18} />}
-        </button>
+        {settings.theme !== 'systeme' && (
+          <button
+            onClick={() => update((x) => ({ ...x, settings: { ...x.settings, darkMode: !dark } }))}
+            className="absolute top-0 right-0 flex h-10 w-10 items-center justify-center rounded-full border border-[color:var(--border-soft)] bg-[color:var(--card-light)] text-slate-700 hover:bg-black/5 dark:text-slate-200 dark:hover:bg-white/10"
+            aria-label={dark ? 'Passer en mode jour' : 'Passer en mode nuit'}
+            title={dark ? 'Mode jour' : 'Mode nuit'}
+          >
+            {dark ? <Sun size={18} /> : <Moon size={18} />}
+          </button>
+        )}
         <h1 className="font-editorial mt-3 text-[2.9rem] leading-[0.98] sm:text-7xl">
           {line1}
           <br />

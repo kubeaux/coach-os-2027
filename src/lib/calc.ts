@@ -1,4 +1,4 @@
-import type { ConditioningSlot, Db, DailyEntry, ExerciseLog, ExerciseTpl, SessionTpl, SetLog, SplitId, WorkoutLog } from '../types'
+import type { ConditioningSlot, Db, DailyEntry, ExerciseLog, ExerciseTpl, SessionTpl, SetLog, SplitId, WorkoutLog, Goal2027 } from '../types'
 import { addDays, diffDays, range, weekdayOf } from './dates'
 
 // ---------- Formats ----------
@@ -300,7 +300,9 @@ export function readiness(db: Db, date: string): { score: number | null; parts: 
   }
   const energy = c?.morningEnergy ?? d.fatigue
   if (energy !== undefined) parts.push({ label: 'Énergie au réveil', score: ((energy - 1) / 4) * 100, detail: `${energy} / 5`, weight: 0.3 })
-  if (d.sleep === undefined && energy === undefined) return { score: null, parts: [] }
+  // Le curseur « Énergie / Readiness » de l'écran Statut prime sur le calcul ; le détail reste affiché.
+  const slider = c?.battery
+  if (d.sleep === undefined && energy === undefined) return { score: slider ?? null, parts: [] }
   if (c?.sleepQuality !== undefined) parts.push({ label: 'Qualité du sommeil', score: ((c.sleepQuality - 1) / 4) * 100, detail: `${c.sleepQuality} / 5`, weight: 0.15 })
   if (c?.stress !== undefined) parts.push({ label: 'Stress', score: ((5 - c.stress) / 4) * 100, detail: `${c.stress} / 5`, weight: 0.2 })
   const water = dailyOf(db, yesterday).water
@@ -311,7 +313,7 @@ export function readiness(db: Db, date: string): { score: number | null; parts: 
     parts.push({ label: 'Calories (veille)', score: clamp(dev <= 0.1 ? 100 : 100 - (dev - 0.1) * 250, 0, 100), detail: `${Math.round(r * 100)} % de la cible`, weight: 0.15 })
   }
   const w = parts.reduce((s, p) => s + p.weight, 0)
-  return { score: Math.round(parts.reduce((s, p) => s + p.score * p.weight, 0) / w), parts }
+  return { score: slider ?? Math.round(parts.reduce((s, p) => s + p.score * p.weight, 0) / w), parts }
 }
 
 export function weightSeries(db: Db, from: string, to: string): { date: string; weight: number | null; avg7: number | null }[] {
@@ -500,3 +502,13 @@ export const MOBILITY_ITEMS = [
   { id: 'hanches', label: 'Hanches & chevilles', detail: '3 min' },
   { id: 'dos', label: 'Gainage & bas du dos', detail: '3 min' },
 ]
+
+/** Valeur d'un objectif : calculée pour ceux repris de l'ancien planner (épargne, poids), saisie sinon. null = pas de donnée. */
+export function goalValue(db: Db, g: Goal2027): number | null {
+  if (g.auto === 'savings') return db.finances.accounts.length ? db.finances.accounts.filter((a) => !a.risky).reduce((s, a) => s + a.amount, 0) : null
+  if (g.auto === 'weight') {
+    const last = Object.keys(db.daily).filter((d) => db.daily[d].weight !== undefined).sort().pop()
+    return last ? db.daily[last].weight! : null
+  }
+  return g.current
+}

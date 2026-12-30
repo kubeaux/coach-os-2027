@@ -1,0 +1,20 @@
+{
+  "xp": 0,
+  "level": 1,
+  "hunterStats": {},
+  "checkpoints": [],
+  "frameMeasurements": {},
+  "quests": [],
+  "tasks": [],
+  "goals2027": [],
+  "vegeLogs": {},
+  "supplementsCatalog": [],
+  "actingLab": { "castings": [], "scenes": [], "dossier": {}, "rounds": {} },
+  "contentPipeline": { "items": [], "balance": {} },
+  "finances": { "accounts": [], "transactions": [], "budgets": {}, "noSpendDays": {} },
+  "visionBoard": [],
+  "monthlyResets": {},
+  "studies": [],
+  "vegeTransition": { "targetMode": "vegetarien", "windowDays": 30, "quickMeals": {} },
+  "remindersSettings": { "enabled": false, "listName": "", "lastSyncAt": null }
+}

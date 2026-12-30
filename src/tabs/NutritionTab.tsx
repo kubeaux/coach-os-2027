@@ -7,18 +7,21 @@ import TodayView from './nutrition/TodayView'
 import CatalogView from './nutrition/CatalogView'
 import MenuView from './nutrition/MenuView'
 import HistoryView from './nutrition/HistoryView'
+import VegeView from './nutrition/VegeView'
+import TransitionView from './nutrition/TransitionView'
 
-type View = 'today' | 'catalog' | 'menu' | 'history'
+type View = 'today' | 'vege' | 'catalog' | 'menu' | 'history'
 const VIEWS: { id: View; label: string }[] = [
   { id: 'today', label: 'Aujourd’hui' },
+  { id: 'vege', label: 'Transition Végé' },
   { id: 'catalog', label: 'Catalogue Recettes' },
   { id: 'menu', label: 'Menu 7 jours' },
   { id: 'history', label: 'Historique' },
 ]
 
-export default function NutritionTab({ goTab }: { goTab: (t: TabId) => void }) {
+export default function NutritionTab({ goTab, initialView = 'today' }: { goTab: (t: TabId) => void; initialView?: View }) {
   const { db, update } = useDb()
-  const [view, setView] = useState<View>('today')
+  const [view, setView] = useState<View>(initialView)
   const [date, setDate] = useState(todayStr())
 
   // Au premier chargement, propose les recettes de départ (uniquement si le catalogue est vide et jamais amorcé).
@@ -54,6 +57,13 @@ export default function NutritionTab({ goTab }: { goTab: (t: TabId) => void }) {
       </header>
 
       {view === 'today' && <TodayView date={date} setDate={setDate} goTab={goTab} />}
+      {view === 'vege' && (
+        <div className="space-y-4">
+          <TransitionView />
+          <h2 className="font-editorial text-2xl">Végétaux & micronutriments</h2>
+          <VegeView />
+        </div>
+      )}
       {view === 'catalog' && <CatalogView />}
       {view === 'menu' && <MenuView />}
       {view === 'history' && <HistoryView openDay={(d) => { setDate(d); setView('today') }} />}

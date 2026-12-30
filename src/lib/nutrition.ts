@@ -1,6 +1,7 @@
 import type { Db, MealEntry, MealSlot, Recipe, WeekDay } from '../types'
 import { addDays, fmtLong, todayStr } from './dates'
 import { avgWeight, dailyOf, dayTotals, fmt, periodMacros, uid } from './calc'
+import { dietOfTags } from './transition'
 
 export const SLOTS: MealSlot[] = ['petit-dej', 'dejeuner', 'collation', 'diner']
 export const SLOT_LABEL: Record<MealSlot, string> = { 'petit-dej': 'Petit-déj', dejeuner: 'Déjeuner', collation: 'Collation', diner: 'Dîner' }
@@ -29,13 +30,16 @@ export function compareMeals(a: MealEntry, b: MealEntry): number {
   return rank(a) - rank(b) || (a.time ?? '').localeCompare(b.time ?? '')
 }
 
-export type NewMeal = Pick<MealEntry, 'name' | 'kcal' | 'protein' | 'carbs' | 'fat'> & Partial<Pick<MealEntry, 'photo' | 'slot' | 'recipeId' | 'time'>>
+export type NewMeal = Pick<MealEntry, 'name' | 'kcal' | 'protein' | 'carbs' | 'fat'> & Partial<Pick<MealEntry, 'photo' | 'slot' | 'recipeId' | 'time' | 'dietType'>>
 
 /** Ajoute un repas à une date (heure et créneau déduits de l'instant présent si on logue aujourd'hui). */
 export function logMeal(d: Db, date: string, m: NewMeal): Db {
   const isToday = date === todayStr()
+  // Régime explicite, sinon celui des tags de la recette.
+  const dietType = m.dietType ?? dietOfTags(d.recipes.find((x) => x.id === m.recipeId)?.tags ?? [])
   const entry: MealEntry = {
     ...m,
+    ...(dietType ? { dietType } : {}),
     id: uid(),
     date,
     slot: m.slot ?? (isToday ? currentSlot() : undefined),
@@ -86,6 +90,15 @@ export function seeded(d: Db): Db | null {
   if (d.settings.recipesSeeded) return null
   if (d.recipes.length > 0) return { ...d, settings: { ...d.settings, recipesSeeded: true } }
   return { ...d, recipes: SEED_RECIPES.map((x) => ({ ...x, tags: [...x.tags], ingredients: [...x.ingredients] })), settings: { ...d.settings, recipesSeeded: true } }
+}
+
+export const DIET_FILTERS = ['Tous régimes', 'Végé', 'Végan', 'Omnivore'] as const
+/** D'après les tags seulement : une recette sans tag de régime n'est classée nulle part. */
+export function recipeMatchesDiet(x: Recipe, f: string): boolean {
+  if (f === 'Végan') return x.tags.includes('Végan')
+  if (f === 'Végé') return x.tags.includes('Végan') || x.tags.includes('Végétarien')
+  if (f === 'Omnivore') return x.tags.includes('Omnivore')
+  return true
 }
 
 export const RECIPE_FILTERS = ['Tous', 'Riche en protéines', 'Pré-séance', 'Post-séance', 'Rapide < 15 min', 'Meal Prep'] as const
@@ -217,4 +230,4 @@ export function buildNutritionReport(db: Db, date: string): string {
   return L.join('\n')
 }
 
-export const TAG_SUGGESTIONS = ['Riche en protéines', 'Pré-séance', 'Post-séance', 'Rapide < 15 min', 'Meal Prep', 'Végétarien']
+export const TAG_SUGGESTIONS = ['Riche en protéines', 'Pré-séance', 'Post-séance', 'Rapide < 15 min', 'Meal Prep', 'Végétarien', 'Végan', 'Pescétarien', 'Omnivore']

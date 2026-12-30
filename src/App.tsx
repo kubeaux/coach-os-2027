@@ -1,9 +1,19 @@
-import { useEffect, useRef, useState } from 'react'
-import { Check, CircleAlert, Dumbbell, Grid3x3, Loader2, Moon, Sun, Timer } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Check, CircleAlert, Dumbbell, Grid3x3, Loader2, Moon, Sun, Timer, Zap } from 'lucide-react'
 import type { TabId } from './types'
 import { DbProvider, useDb } from './lib/store'
 import { useRestTimer } from './lib/timer'
-import { fmtTime } from './lib/dates'
+import { fmtTime, todayStr } from './lib/dates'
+import { levelFromXp, totalXp, xpEvents } from './lib/hunter'
+import StatusTab from './tabs/StatusTab'
+import QuestsTab from './tabs/QuestsTab'
+import { CalendarView, GoalsView, VisionView } from './tabs/PlannerViews'
+import { ActingView, ContentView, FinancesView, StudiesView } from './tabs/ProjectViews'
+import CloudTab from './tabs/CloudTab'
+import CheckpointsTab from './tabs/CheckpointsTab'
+import RankSettingsTab from './tabs/RankSettingsTab'
+import MuscleBodyMap from './components/MuscleBodyMap'
+import { PageTitle } from './components/ui'
 import TodayTab from './tabs/TodayTab'
 import ProgramTab from './tabs/ProgramTab'
 import LiveTab from './tabs/LiveTab'
@@ -15,17 +25,25 @@ import DotsTab from './tabs/DotsTab'
 import ReportTab from './tabs/ReportTab'
 import ScienceTab from './tabs/ScienceTab'
 
-/** Pilules de la barre supérieure. « Séance Live » et « Year in Dots » ont leur accès direct à droite. */
-const PILLS: { id: TabId; label: string }[] = [
-  { id: 'today', label: 'Accueil' },
-  { id: 'program', label: 'Entraînement' },
-  { id: 'nutrition', label: 'Nutrition' },
-  { id: 'recovery', label: 'Corps & Récup' },
-  { id: 'video', label: 'Labo Vidéo' },
-  { id: 'body', label: 'Photos' },
-  { id: 'report', label: 'Bilans' },
-  { id: 'science', label: 'Science' },
+/** 6 onglets au plus ; les écrans existants sont rangés en sous-onglets. */
+const GROUPS: { label: string; views: { id: TabId; label: string }[] }[] = [
+  { label: 'Statut', views: [{ id: 'statut', label: 'Fenêtre de statut' }, { id: 'today', label: 'Aujourd’hui' }] },
+  { label: 'Quêtes', views: [{ id: 'quetes', label: 'Aujourd’hui' }, { id: 'objectifs', label: 'Objectifs 2027' }, { id: 'calendrier', label: 'Calendrier' }, { id: 'vision', label: 'Vision Board' }] },
+  {
+    label: 'Corps',
+    views: [
+      { id: 'muscles', label: 'Carte musculaire' }, { id: 'checkpoints', label: 'Rangs & Potentiel' }, { id: 'program', label: 'Entraînement' },
+      { id: 'live', label: 'Séance Live' }, { id: 'video', label: 'Labo Vidéo' }, { id: 'body', label: 'Photos 14j' }, { id: 'recovery', label: 'Corps & Récup' },
+    ],
+  },
+  { label: 'Nutrition', views: [{ id: 'nutrition', label: 'Nutrition' }] },
+  { label: 'Projets & Finances', views: [{ id: 'projets', label: 'Acting Lab' }, { id: 'contenu', label: 'Contenu' }, { id: 'etudes', label: 'Études / Alternance' }, { id: 'finances', label: 'Finances' }] },
+  {
+    label: 'Système',
+    views: [{ id: 'dots', label: 'Year in Dots' }, { id: 'nuage', label: 'Nuage d’activité' }, { id: 'report', label: 'Bilans' }, { id: 'science', label: 'Science & données' }, { id: 'rangs', label: 'Paliers de rang' }],
+  },
 ]
+const groupOf = (tab: TabId) => GROUPS.find((g) => g.views.some((v) => v.id === tab)) ?? GROUPS[0]
 
 function SaveBadge() {
   const { saveState, saveError } = useDb()
@@ -58,6 +76,8 @@ function SaveBadge() {
 function TopNav({ tab, setTab }: { tab: TabId; setTab: (t: TabId) => void }) {
   const { db, update } = useDb()
   const dark = db.settings.darkMode
+  const system = db.settings.theme === 'systeme'
+  const group = groupOf(tab)
   const navRef = useRef<HTMLElement>(null)
 
   // Sur petit écran, la pilule active reste visible dans la barre défilante.
@@ -79,7 +99,7 @@ function TopNav({ tab, setTab }: { tab: TabId; setTab: (t: TabId) => void }) {
       <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 sm:px-5 lg:flex-nowrap">
         {/* Gauche : logo + enregistrement */}
         <div className="order-1 flex shrink-0 items-center gap-2">
-          <button onClick={() => setTab('today')} className="flex items-center gap-2 rounded-full pr-1" aria-label="CoachOS — retour à l’accueil">
+          <button onClick={() => setTab('statut')} className="flex items-center gap-2 rounded-full pr-1" aria-label="CoachOS — retour à l’accueil">
             <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#181A18] dark:bg-[#F3F1EC]">
               <span className="h-2.5 w-2.5 rounded-full bg-[#74A87F]" />
             </span>
@@ -103,24 +123,33 @@ function TopNav({ tab, setTab }: { tab: TabId; setTab: (t: TabId) => void }) {
             <Grid3x3 size={16} />
           </button>
           <button
+            onClick={() => update((x) => ({ ...x, settings: { ...x.settings, theme: system ? 'papier' : 'systeme' } }))}
+            className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium ${system ? 'border-sky-400 text-sky-300' : 'border-[color:var(--border-soft)]'}`}
+            title={system ? 'Thème Système — revenir à Papier' : 'Thème Papier — passer à Système (Solo Leveling)'}
+            aria-label="Thème Système (Solo Leveling)"
+            aria-pressed={system}
+          >
+            <Zap size={14} /> <span className="hidden xl:inline">{system ? 'Système' : 'Papier'}</span>
+          </button>
+          {!system && <button
             onClick={() => update((x) => ({ ...x, settings: { ...x.settings, darkMode: !dark } }))}
             className={iconBtn(false)}
             title={dark ? 'Passer en mode papier clair' : 'Passer en mode nuit doux'}
             aria-label={dark ? 'Passer en mode papier clair' : 'Passer en mode nuit doux'}
           >
             {dark ? <Sun size={16} /> : <Moon size={16} />}
-          </button>
+          </button>}
         </div>
 
         {/* Centre : pilules (défilement horizontal propre) */}
         <nav ref={navRef} className="no-scrollbar relative order-3 -mx-3 w-[calc(100%+1.5rem)] overflow-x-auto px-3 sm:-mx-5 sm:w-[calc(100%+2.5rem)] sm:px-5 lg:order-2 lg:mx-0 lg:w-auto lg:min-w-0 lg:flex-1 lg:px-0" aria-label="Navigation principale">
           <ul className="flex w-max items-center gap-1 lg:mx-auto">
-            {PILLS.map((p) => {
-              const active = tab === p.id
+            {GROUPS.map((p) => {
+              const active = group === p
               return (
-                <li key={p.id}>
+                <li key={p.label}>
                   <button
-                    onClick={() => setTab(p.id)}
+                    onClick={() => setTab(p.views[0].id)}
                     aria-current={active ? 'page' : undefined}
                     className={`rounded-full px-3.5 py-1.5 text-sm font-medium whitespace-nowrap transition ${
                       active
@@ -136,20 +165,76 @@ function TopNav({ tab, setTab }: { tab: TabId; setTab: (t: TabId) => void }) {
           </ul>
         </nav>
       </div>
+      {group.views.length > 1 && (
+        <nav className="no-scrollbar overflow-x-auto border-t border-[color:var(--border-soft)]" aria-label={`Sections de ${group.label}`}>
+          <ul className="mx-auto flex w-max items-center gap-1 px-3 py-1.5">
+            {group.views.map((v) => (
+              <li key={v.id}>
+                <button
+                  onClick={() => setTab(v.id)}
+                  aria-current={tab === v.id ? 'page' : undefined}
+                  className={`rounded-full px-3 py-1 text-xs font-medium whitespace-nowrap ${tab === v.id ? 'bg-black/10 text-slate-900 dark:bg-white/15 dark:text-white' : 'text-slate-600 hover:bg-black/5 dark:text-slate-300 dark:hover:bg-white/10'}`}
+                >
+                  {v.label}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
     </header>
+  )
+}
+
+/** Garde le niveau annoncé à jour et affiche « LEVEL UP ! » une seule fois par palier. */
+function LevelUp() {
+  const { db, update } = useDb()
+  const today = todayStr()
+  const xp = useMemo(() => totalXp(xpEvents(db, today)), [db, today])
+  const { level } = levelFromXp(xp)
+  const [toast, setToast] = useState<number | null>(null)
+
+  useEffect(() => {
+    if (db.settings.hunterSince && xp === db.xp && level <= db.level) return
+    if (level > db.level) setToast(level)
+    update((d) => ({ ...d, xp, level: Math.max(d.level, level), settings: { ...d.settings, hunterSince: d.settings.hunterSince ?? today } }))
+  }, [xp, level, db.xp, db.level, db.settings.hunterSince, today, update])
+
+  useEffect(() => {
+    if (toast === null) return
+    const t = window.setTimeout(() => setToast(null), 4500)
+    return () => window.clearTimeout(t)
+  }, [toast])
+
+  if (toast === null) return null
+  return (
+    <div role="status" className="level-up fixed inset-x-0 top-24 z-50 mx-auto w-fit rounded-2xl border-2 border-sky-400 bg-[#0B0F17] px-10 py-5 text-center text-white shadow-[0_0_40px_#38BDF8]">
+      <button onClick={() => setToast(null)} className="block">
+        <span className="block text-2xl font-bold tracking-[0.3em] text-sky-300">LEVEL UP !</span>
+        <span className="font-editorial block text-4xl">Niveau {toast}</span>
+      </button>
+    </div>
   )
 }
 
 function Shell() {
   const { db } = useDb()
-  const [tab, setTab] = useState<TabId>('today')
+  const [tab, setTab] = useState<TabId>('statut')
+  const [nutritionView, setNutritionView] = useState<'today' | 'vege'>('today')
+  useEffect(() => {
+    if (tab !== 'nutrition') setNutritionView('today')
+  }, [tab])
   const [liveRequest, setLiveRequest] = useState<string | null>(null)
   const timer = useRestTimer()
 
+  // Le thème Système réutilise le mode sombre (classes dark:) et remplace ses couleurs.
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', db.settings.darkMode)
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', db.settings.darkMode ? '#131410' : '#F5F3EE')
-  }, [db.settings.darkMode])
+    const system = db.settings.theme === 'systeme'
+    const dark = system || db.settings.darkMode
+    document.documentElement.classList.toggle('dark', dark)
+    document.documentElement.classList.toggle('theme-system', system)
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', system ? '#0B0F17' : dark ? '#131410' : '#F5F3EE')
+  }, [db.settings.darkMode, db.settings.theme])
 
   const goLive = (sessionId: string) => {
     setLiveRequest(sessionId)
@@ -159,15 +244,34 @@ function Shell() {
   return (
     <div className="min-h-screen">
       <TopNav tab={tab} setTab={setTab} />
+      <LevelUp />
 
       <main className="px-3 pt-5 pb-12 sm:px-6">
         <div className="mx-auto max-w-6xl">
+          {tab === 'statut' && <StatusTab goTab={setTab} goLive={() => setTab('live')} openTransition={() => { setNutritionView('vege'); setTab('nutrition') }} />}
+          {tab === 'quetes' && <QuestsTab />}
+          {tab === 'muscles' && (
+            <>
+              <PageTitle title="Carte musculaire" subtitle="Ce que tu as réellement travaillé, et ton rang muscle par muscle" />
+              <MuscleBodyMap />
+            </>
+          )}
+          {tab === 'checkpoints' && <CheckpointsTab goTab={setTab} />}
+          {tab === 'rangs' && <RankSettingsTab />}
+          {tab === 'objectifs' && <GoalsView />}
+          {tab === 'calendrier' && <CalendarView />}
+          {tab === 'vision' && <VisionView />}
+          {tab === 'projets' && <ActingView />}
+          {tab === 'contenu' && <ContentView />}
+          {tab === 'etudes' && <StudiesView />}
+          {tab === 'finances' && <FinancesView />}
+          {tab === 'nuage' && <CloudTab />}
           {tab === 'today' && <TodayTab goLive={goLive} goTab={setTab} />}
           {tab === 'program' && <ProgramTab goLive={goLive} goTab={setTab} />}
           {tab === 'live' && <LiveTab request={liveRequest} clearRequest={() => setLiveRequest(null)} timer={timer} />}
           {tab === 'video' && <VideoTab />}
           {tab === 'body' && <BodyTab />}
-          {tab === 'nutrition' && <NutritionTab goTab={setTab} />}
+          {tab === 'nutrition' && <NutritionTab goTab={setTab} initialView={nutritionView} />}
           {tab === 'recovery' && <RecoveryTab goTab={setTab} />}
           {tab === 'dots' && <DotsTab />}
           {tab === 'report' && <ReportTab />}

@@ -221,3 +221,64 @@ html.dark .tint-stone { background: #25251f; }
 .card-paper .recharts-legend-item-text {
   color: var(--muted) !important;
 }
+
+/* ---------- Thème « Système (Solo Leveling) » : obsidienne, bleu néon, ambre or ---------- */
+html.theme-system {
+  --bg-paper: #0b0f17;
+  --card-light: #111725;
+  --card-cream: #131a2a;
+  --card-forest: #0f2338;
+  --card-obsidian: #0e1420;
+  --card-olive: #141c2c;
+  --sage: #38bdf8;
+  --sage-light: #38bdf8;
+  --ink: #e6eefb;
+  --muted: #93a3bd;
+  --border-soft: rgba(56, 189, 248, 0.2);
+  --tx-sage: #7dd3fc;
+  --tx-amber: #fbbf24;
+  --nav-bg: rgba(11, 15, 23, 0.85);
+  --color-slate-50: #f1f6ff;
+  --color-slate-100: #e3ecfb;
+  --color-slate-200: #cbd9ee;
+  --color-slate-300: #b2c2db;
+  --color-slate-400: #93a3bd;
+  --color-slate-500: #6f809d;
+  --color-slate-600: #4a5a78;
+  --color-slate-700: #2a3650;
+  --color-slate-800: #1a2336;
+  --color-slate-900: #111725;
+  --color-slate-950: #0b0f17;
+  --color-emerald-300: #7dd3fc;
+  --color-emerald-400: #38bdf8;
+  --color-emerald-500: #0ea5e9;
+  --color-emerald-600: #0284c7;
+  --color-emerald-950: #0c2a40;
+}
+html.theme-system .card-paper,
+html.theme-system .card-forest,
+html.theme-system .card-obsidian,
+html.theme-system .card-olive {
+  box-shadow: 0 0 18px -12px #38bdf8;
+}
+/* Verts codés en dur (boutons principaux, logo) repris en bleu néon. */
+/* Classe exacte (~=) : les fonds translucides du type bg-[#74A87F]/15 restent translucides. */
+html.theme-system [class~='bg-[#1C3426]'],
+html.theme-system [class~='bg-[#74A87F]'],
+html.theme-system [class~='dark:bg-[#74A87F]'] {
+  background-color: #38bdf8;
+  color: #06121f;
+}
+html.theme-system .tint-sage { background: #10263a; }
+html.theme-system .tint-amber { background: #2a2110; }
+html.theme-system .tint-rose { background: #2a1622; }
+html.theme-system .tint-stone { background: #161e2e; }
+
+.level-up {
+  animation: level-up 0.45s var(--ease-soft) both;
+}
+@keyframes level-up {
+  from { opacity: 0; transform: scale(0.7); }
+  60% { transform: scale(1.06); }
+  to { opacity: 1; transform: scale(1); }
+}

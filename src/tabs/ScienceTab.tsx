@@ -5,6 +5,8 @@ import { useDb } from '../lib/store'
 import { cleanOrphans, deleteVideoOriginal, fetchKnowledge, fetchOrphans, loadDb, normalizeDb, saveDb, type KnowledgeDoc, type OrphanReport } from '../lib/api'
 import { fmtFull, todayStr } from '../lib/dates'
 import AppleHealthPanel from '../components/AppleHealthPanel'
+import RemindersPanel from '../components/RemindersPanel'
+import { BriefingCard, PlannerImportCard } from '../components/SystemPanels'
 import { Alert, Btn, Card, Confirm, Empty, Field, NumField, PageTitle, inputCls } from '../components/ui'
 import { Markdown } from '../components/Markdown'
 import { CsvImport } from '../components/CsvImport'
@@ -116,6 +118,10 @@ export default function ScienceTab() {
       <PageTitle title="Science & Paramètres" subtitle="Les règles qui guident ton programme, et tes réglages." />
 
       {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
+
+      <BriefingCard />
+      <RemindersPanel />
+      <PlannerImportCard />
 
       <Card title="Réglages" icon={<Settings2 size={16} className="text-emerald-600" />}>
         <div className="grid gap-3 sm:grid-cols-3">

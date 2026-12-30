@@ -43,7 +43,7 @@ function bestByExercise(db: Db, from: string, to: string): Map<string, { e1rm: n
 const pct = (n: number, d: number) => (d > 0 ? `${Math.round((n / d) * 100)} %` : '—')
 const signed = (n: number | null, digits = 1, unit = '') => (n === null ? '—' : `${n > 0 ? '+' : ''}${fmt(n, digits)}${unit}`)
 
-function buildCheckin(db: Db, today: string): string {
+export function buildCheckin(db: Db, today: string): string {
   const { settings } = db
   const t = settings.targets
   const from = addDays(today, -6)

@@ -11,6 +11,8 @@ import { dailySource, lastDays, sourcesIn } from '../../lib/recovery'
 import ScanModal from '../../components/ScanModal'
 import { MealThumb } from '../../components/RecipeVisual'
 import { Alert, Badge, Btn, Card, Empty, Field, Modal, NumField, copyText, inputCls } from '../../components/ui'
+import { DIETS, rememberDiet } from '../../lib/transition'
+import type { DietType } from '../../types'
 
 const MUTED = { color: 'var(--muted)' }
 const SRC_LABEL: Record<DataSource, string> = { saisi: 'Saisi', importe: 'Importé', estime: 'Estimé' }
@@ -302,7 +304,7 @@ export default function TodayView({ date, setDate, goTab }: { date: string; setD
                     {m.note && <div className="mt-0.5 line-clamp-2 text-[11px]" style={MUTED}>{m.note}</div>}
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1">
-                    <Btn variant="primary" className="!px-3 !py-1.5" onClick={() => update((d) => logMeal(d, date, { name: m.name, kcal: m.kcal, protein: m.protein, carbs: m.carbs, fat: m.fat }))}><Plus size={14} />Ajouter</Btn>
+                    <Btn variant="primary" className="!px-3 !py-1.5" onClick={() => update((d) => logMeal(d, date, { name: m.name, kcal: m.kcal, protein: m.protein, carbs: m.carbs, fat: m.fat, dietType: m.dietType }))}><Plus size={14} />Ajouter</Btn>
                     <button className="rounded p-1 hover:text-rose-600" style={MUTED} onClick={() => update((d) => ({ ...d, mealLibrary: d.mealLibrary.filter((x) => x.id !== m.id) }))} aria-label={`Retirer ${m.name} des repas types`}><Trash2 size={13} /></button>
                   </div>
                 </div>
@@ -360,7 +362,7 @@ export default function TodayView({ date, setDate, goTab }: { date: string; setD
         {!fatNow && !leanNow && <p className="mt-3 text-xs" style={MUTED}>Aucune composition corporelle enregistrée : saisis-la à la main ou importe-la, rien n’est estimé à ta place.</p>}
       </section>
 
-      {editing && <EditMealModal meal={editing} onClose={() => setEditing(null)} onSave={(m) => { update((d) => ({ ...d, meals: d.meals.map((x) => (x.id === m.id ? m : x)) })); setEditing(null) }} />}
+      {editing && <EditMealModal meal={editing} onClose={() => setEditing(null)} onSave={(m) => { update((d) => { const n = { ...d, meals: d.meals.map((x) => (x.id === m.id ? m : x)) }; return m.dietType ? rememberDiet(n, m.name, m.dietType) : n }); setEditing(null) }} />}
       {scanOpen && <ScanModal onClose={() => setScanOpen(false)} />}
     </div>
   )
@@ -378,6 +380,12 @@ function EditMealModal({ meal, onClose, onSave }: { meal: MealEntry; onClose: ()
           <Field label="Créneau"><select className={inputCls} value={slot} onChange={(e) => setM({ ...m, slot: (e.target.value || undefined) as MealSlot | undefined })}><option value="">—</option>{SLOTS.map((s) => <option key={s} value={s}>{SLOT_LABEL[s]}</option>)}</select></Field>
           <Field label="Heure"><input type="time" className={inputCls} value={m.time ?? ''} onChange={(e) => setM({ ...m, time: e.target.value || undefined })} /></Field>
         </div>
+        <Field label="Régime" hint="Compte dans la transition végé.">
+          <select className={inputCls} value={m.dietType ?? ''} onChange={(e) => setM({ ...m, dietType: (e.target.value || undefined) as DietType | undefined })}>
+            <option value="">Non renseigné</option>
+            {DIETS.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
+          </select>
+        </Field>
         <div className="grid grid-cols-4 gap-2">
           <Field label="kcal"><NumField value={m.kcal} onCommit={(v) => setM((x) => ({ ...x, kcal: Math.max(0, Math.round(v ?? 0)) }))} /></Field>
           <Field label="P (g)"><NumField value={m.protein} onCommit={(v) => setM((x) => ({ ...x, protein: Math.max(0, v ?? 0) }))} /></Field>

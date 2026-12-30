@@ -6,7 +6,7 @@ import { useDb } from '../../lib/store'
 import { deleteFile, uploadImage } from '../../lib/api'
 import { todayStr, weekdayOf } from '../../lib/dates'
 import { fmt, uid } from '../../lib/calc'
-import { DAY_LABEL, RECIPE_FILTERS, SLOTS, SLOT_LABEL, TAG_SUGGESTIONS, currentSlot, isUrlReferenced, logMeal, recipeMatchesFilter } from '../../lib/nutrition'
+import { DAY_LABEL, DIET_FILTERS, RECIPE_FILTERS, recipeMatchesDiet, SLOTS, SLOT_LABEL, TAG_SUGGESTIONS, currentSlot, isUrlReferenced, logMeal, recipeMatchesFilter } from '../../lib/nutrition'
 import { RecipeVisual } from '../../components/RecipeVisual'
 import { Alert, Badge, Btn, Confirm, Empty, Field, Modal, NumField, inputCls } from '../../components/ui'
 
@@ -16,13 +16,14 @@ export default function CatalogView() {
   const { db, update } = useDb()
   const [filter, setFilter] = useState<string>('Tous')
   const [q, setQ] = useState('')
+  const [diet, setDiet] = useState<string>('Tous régimes')
   const [editing, setEditing] = useState<Recipe | 'new' | null>(null)
   const [menuFor, setMenuFor] = useState<Recipe | null>(null)
   const [delFor, setDelFor] = useState<Recipe | null>(null)
   const [flash, setFlash] = useState<string | null>(null)
 
   const query = q.trim().toLowerCase()
-  const list = db.recipes.filter((x) => recipeMatchesFilter(x, filter) && (!query || x.name.toLowerCase().includes(query) || x.ingredients.some((i) => i.toLowerCase().includes(query))))
+  const list = db.recipes.filter((x) => recipeMatchesFilter(x, filter) && recipeMatchesDiet(x, diet) && (!query || x.name.toLowerCase().includes(query) || x.ingredients.some((i) => i.toLowerCase().includes(query))))
 
   const log = (x: Recipe) => {
     update((d) => logMeal(d, todayStr(), { name: x.name, kcal: x.kcal, protein: x.protein, carbs: x.carbs, fat: x.fat, recipeId: x.id }))
@@ -55,7 +56,12 @@ export default function CatalogView() {
           <button key={f} onClick={() => setFilter(f)} aria-pressed={filter === f} className={`rounded-full px-3.5 py-1.5 text-sm font-medium whitespace-nowrap ${filter === f ? 'bg-[#181A18] text-white dark:bg-[#F3F1EC] dark:text-[#181A18]' : 'border border-[color:var(--border-soft)] bg-[color:var(--card-light)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'}`}>{f}</button>
         ))}
       </div>
-      <p className="text-xs" style={MUTED}>Valeurs estimées pour une portion : pèse tes aliments et ajuste. Les visuels sont provisoires jusqu’à l’ajout de tes propres photos.</p>
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrer par régime">
+        {DIET_FILTERS.map((f) => (
+          <button key={f} onClick={() => setDiet(f)} aria-pressed={diet === f} className={`rounded-full px-3 py-1 text-xs font-medium ${diet === f ? 'bg-[#1C3426] text-[#F4F1EA] dark:bg-[#74A87F] dark:text-[#10170F]' : 'border border-[color:var(--border-soft)]'}`}>{f}</button>
+        ))}
+      </div>
+      <p className="text-xs" style={MUTED}>Régime : d’après les tags de la recette (Végétarien, Végan, Omnivore). Valeurs estimées pour une portion : pèse tes aliments et ajuste. Les visuels sont provisoires jusqu’à l’ajout de tes propres photos.</p>
 
       {list.length === 0 ? (
         <Empty>{db.recipes.length === 0 ? 'Le catalogue est vide. Crée ta première recette avec « Nouvelle recette ».' : 'Aucune recette ne correspond à ce filtre ou à cette recherche.'}</Empty>
@@ -143,6 +149,7 @@ function RecipeModal({ recipe, onClose }: { recipe: Recipe | null; onClose: () =
   const [p, setP] = useState<number | undefined>(recipe?.protein)
   const [c, setC] = useState<number | undefined>(recipe?.carbs)
   const [f, setF] = useState<number | undefined>(recipe?.fat)
+  const [plant, setPlant] = useState<number | undefined>(recipe?.plantProteinG)
   const [prep, setPrep] = useState<number | undefined>(recipe?.prepMinutes)
   const [tags, setTags] = useState<string[]>(recipe?.tags ?? [])
   const [ingr, setIngr] = useState((recipe?.ingredients ?? []).join('\n'))
@@ -170,6 +177,7 @@ function RecipeModal({ recipe, onClose }: { recipe: Recipe | null; onClose: () =
         prepMinutes: Math.max(0, Math.round(prep ?? 0)),
         tags,
         ingredients: ingr.split('\n').map((s) => s.trim()).filter(Boolean),
+        ...(plant === undefined ? {} : { plantProteinG: Math.max(0, Math.round(plant * 10) / 10) }),
       }
       const old = recipe?.photoUrl
       const nextDb = { ...db, recipes: recipe ? db.recipes.map((r) => (r.id === out.id ? out : r)) : [...db.recipes, out] }
@@ -202,6 +210,7 @@ function RecipeModal({ recipe, onClose }: { recipe: Recipe | null; onClose: () =
             ))}
           </div>
         </div>
+        <Field label="Dont protéines végétales (g)" hint="Laisse vide si tu ne sais pas."><NumField value={plant} onCommit={setPlant} /></Field>
         <Field label="Ingrédients (un par ligne)"><textarea className={inputCls} rows={4} value={ingr} onChange={(e) => setIngr(e.target.value)} placeholder={'150 g de poulet cuit\n200 g de riz cuit'} /></Field>
         <label className="flex cursor-pointer items-center gap-2 rounded-xl bg-slate-100 px-3 py-2 text-sm text-slate-600 dark:bg-slate-800 dark:text-slate-300">
           <Camera size={15} /> {file ? file.name : recipe?.photoUrl ? 'Remplacer la photo' : 'Photo (facultatif)'}

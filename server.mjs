@@ -10,6 +10,8 @@ import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { buildSeed } from './server/seed.mjs'
 import { applyStepSource, localDateStr, mergeAppleHealthDays, normalizeShortcutPayload, parseAppleHealthFile } from './apple-health-importer.mjs'
+import { createRemindersBridge } from './apple-reminders-bridge.mjs'
+import { imageCopier, mapPlanner, readPlanner } from './planner-import.mjs'
 
 const PORT = Number(process.env.PORT) || 4174
 const ROOT = path.dirname(fileURLToPath(import.meta.url))
@@ -19,7 +21,7 @@ const DB_FILE = path.join(DATA_DIR, 'coach-db.json')
 const UPLOADS_DIR = path.join(DATA_DIR, 'uploads')
 const DIST_DIR = path.join(ROOT, 'dist')
 const KNOWLEDGE_DIR = path.join(ROOT, 'knowledge')
-const SUBDIRS = ['photos', 'meals', 'videos', 'sheets']
+const SUBDIRS = ['photos', 'meals', 'videos', 'sheets', 'vision']
 const SETTINGS_FILE = path.join(DATA_DIR, 'coach-settings.json')
 const TMP_DIR = path.join(DATA_DIR, 'tmp-imports')
 
@@ -88,12 +90,14 @@ function writeDbAtomic(obj) {
   scheduleBackup()
 }
 
-// ---------- Migration non destructive V1 -> V2 ----------
-// Préserve 100 % des champs existants ; ajoute uniquement les clés V2 manquantes avec des valeurs par défaut sûres
+// ---------- Migration non destructive V1 -> V2 -> V3 ----------
+// Préserve 100 % des champs existants ; ajoute uniquement les clés V2 et V3 manquantes avec des valeurs par défaut sûres
 // (vides : aucune donnée physiologique n'est inventée). Ne modifie jamais l'objet reçu et n'écrit rien sur le disque.
 const WEEK_DAYS = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim']
 const isPlainObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const isMissingVal = (v) => v === undefined || v === null
+// Valeurs de départ V3, partagées avec le frontend (normalizeDb) : toutes vides.
+const V3_DEFAULTS = JSON.parse(fs.readFileSync(path.join(ROOT, 'server', 'v3-defaults.json'), 'utf8'))
 
 export function migrateCoachDb(raw) {
   if (!isPlainObj(raw)) return raw
@@ -128,6 +132,14 @@ export function migrateCoachDb(raw) {
     if (isMissingVal(c.weeklyNoteUpdatedAt)) c.weeklyNoteUpdatedAt = null
     out.coachNotes = c
   }
+  // V3 « Système Unifié » : clé absente = valeur vide ; objet existant = seules ses sous-clés manquantes sont ajoutées.
+  for (const [key, empty] of Object.entries(V3_DEFAULTS)) {
+    fill(key, () => structuredClone(empty))
+    if (!isPlainObj(empty) || !isPlainObj(out[key])) continue
+    const current = { ...out[key] }
+    for (const [sub, value] of Object.entries(empty)) if (current[sub] === undefined) current[sub] = structuredClone(value)
+    out[key] = current
+  }
   return out
 }
 
@@ -144,11 +156,11 @@ if (!fs.existsSync(DB_FILE)) {
   } catch {
     /* signalé juste après */
   }
-  // Contrôle de migration V2 : fusion en mémoire uniquement ; le fichier n'est réécrit qu'à ta prochaine modification.
+  // Contrôle de migration V2/V3 : fusion en mémoire uniquement ; le fichier n'est réécrit qu'à ta prochaine modification.
   try {
     const raw = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'))
     const added = Object.keys(migrateCoachDb(raw)).filter((k) => !(k in raw))
-    if (added.length) console.log(`Migration V2 (à la lecture, fichier inchangé) : ${added.join(', ')}`)
+    if (added.length) console.log(`Migration V2/V3 (à la lecture, fichier inchangé) : ${added.join(', ')}`)
   } catch {
     console.warn('Attention : data/coach-db.json est illisible. Une copie de sécurité existe dans data/coach-db.backup.json.')
   }
@@ -190,6 +202,7 @@ function makeUpload(subdir, allowed, maxMb) {
 
 const uploadPhoto = makeUpload('photos', IMAGE_EXT, 40)
 const uploadMeal = makeUpload('meals', IMAGE_EXT, 40)
+const uploadVision = makeUpload('vision', IMAGE_EXT, 40)
 const uploadVideo = makeUpload('videos', VIDEO_EXT, 2048)
 
 // Convertit une URL « /uploads/... » en chemin disque, uniquement à l'intérieur de data/uploads.
@@ -397,6 +410,68 @@ const sendUploaded = (req, res) => {
 }
 app.post('/api/upload/photo', uploadPhoto.single('file'), sendUploaded)
 app.post('/api/upload/meal', uploadMeal.single('file'), sendUploaded)
+app.post('/api/upload/vision', uploadVision.single('file'), sendUploaded)
+
+// ---------- Apple Rappels (macOS) ----------
+// Une instance de test (COACH_DATA_DIR) ne touche jamais aux vrais Rappels, sauf demande explicite.
+const reminders = createRemindersBridge({
+  readDb,
+  writeDb: writeDbAtomic,
+  disabled: !!process.env.COACH_DATA_DIR && !process.env.COACH_REMINDERS_TEST,
+})
+app.get('/api/reminders/status', async (_req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store').json(await reminders.status())
+  } catch (e) {
+    next(e)
+  }
+})
+app.post('/api/reminders/sync', async (req, res, next) => {
+  // Exiger du JSON empêche une page web quelconque de déclencher la synchro par un simple formulaire.
+  if (!req.is('application/json')) return res.status(415).json({ error: 'Requête refusée.' })
+  try {
+    res.json(await reminders.sync())
+  } catch (e) {
+    next(e)
+  }
+})
+setInterval(() => {
+  let enabled = false
+  try {
+    enabled = readDb().remindersSettings.enabled === true
+  } catch {
+    return
+  }
+  if (enabled) reminders.sync().catch((e) => console.warn(`Rappels : ${e.message}`))
+}, 5 * 60 * 1000).unref()
+
+// ---------- Import de l'ancien Planner 2027 (lecture seule) ----------
+const PLANNER_DIR = process.env.COACH_PLANNER_DIR || path.join(os.homedir(), 'dev', 'planner-2027')
+function plannerImport(write) {
+  const planner = readPlanner(PLANNER_DIR)
+  if (!planner) return { found: false, added: {}, skipped: [] }
+  const { db, added, skipped } = mapPlanner(readDb(), planner, { copyImage: write ? imageCopier(PLANNER_DIR, UPLOADS_DIR) : (src) => src })
+  if (write && Object.keys(added).length) {
+    fs.copyFileSync(DB_FILE, path.join(DATA_DIR, 'coach-db.avant-planner.json'))
+    writeDbAtomic(db)
+  }
+  return { found: true, added, skipped }
+}
+app.get('/api/planner/preview', (_req, res, next) => {
+  try {
+    res.json(plannerImport(false))
+  } catch (e) {
+    next(e)
+  }
+})
+app.post('/api/planner/import', (req, res, next) => {
+  if (!req.is('application/json')) return res.status(415).json({ error: 'Requête refusée.' })
+  try {
+    res.json(plannerImport(true))
+  } catch (e) {
+    next(e)
+  }
+})
 
 app.delete('/api/files', (req, res) => {
   const p = uploadUrlToPath(req.body?.url)
@@ -437,7 +512,7 @@ app.get('/api/knowledge', (_req, res) => {
 })
 
 // ---------- Fichiers orphelins (médias que plus aucune donnée ne référence) ----------
-const URL_RE = /\/uploads\/(?:photos|meals|videos|sheets)\/[A-Za-z0-9._-]+/g
+const URL_RE = /\/uploads\/(?:photos|meals|videos|sheets|vision)\/[A-Za-z0-9._-]+/g
 
 function findOrphans(minAgeMin) {
   let referenced
@@ -833,7 +908,7 @@ app.use((err, _req, res, _next) => {
   if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Données trop volumineuses pour être enregistrées.' })
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Données illisibles (JSON invalide).' })
   // Les messages que nous écrivons nous-mêmes sont déjà en français ; on ne laisse jamais passer un message technique anglais.
-  res.status(err.french ? 400 : err.status || 400).json({ error: err.french ? err.message : 'Requête invalide.' })
+  res.status(err.status || 400).json({ error: err.french ? err.message : 'Requête invalide.' })
 })
 
 const server = app.listen(PORT, listenHost, () => {

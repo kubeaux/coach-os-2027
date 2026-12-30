@@ -30,6 +30,9 @@ const FIELDS: { key: keyof Omit<Measure, 'date'>; label: string; color: string }
   { key: 'armR', label: 'Bras D', color: '#84cc16' },
   { key: 'thighL', label: 'Cuisse G', color: '#f59e0b' },
   { key: 'thighR', label: 'Cuisse D', color: '#fb923c' },
+  { key: 'neck', label: 'Cou', color: '#64748b' },
+  { key: 'forearm', label: 'Avant-bras', color: '#14b8a6' },
+  { key: 'calf', label: 'Mollet', color: '#d946ef' },
 ]
 
 function Slot({ id, label, url, busy, onFile, onRemove }: { id: string; label: string; url?: string; busy: boolean; onFile: (f: File) => void; onRemove: () => void }) {

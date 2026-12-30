@@ -30,6 +30,15 @@ export interface Settings {
   /** Le catalogue de recettes de départ a déjà été proposé (évite de le recréer après suppression). */
   recipesSeeded?: boolean
   zones?: LoadZones
+  /** Thème « Système (Solo Leveling) » ; absent = Papier chaud. */
+  theme?: 'papier' | 'systeme'
+  /** Jour d'activation du Système : l'XP compte à partir de là. */
+  hunterSince?: string
+  /** Cibles du traqueur végé ; absentes = 5 portions, 30 g de fibres, 30 plantes. */
+  vege?: { portionTarget?: number; fiberTarget?: number; plantTarget?: number }
+  supplementsSeeded?: boolean
+  /** Paliers de rang personnalisés (D à National), par identifiant de test. */
+  rankStandards?: Record<string, number[]>
 }
 
 export interface ExerciseTpl {
@@ -118,6 +127,10 @@ export interface MealEntry {
   time?: string
   /** Recette du catalogue dont vient ce repas (V2). */
   recipeId?: string
+  /** Part végétale des protéines (g) ; absent = non renseigné. */
+  plantProteinG?: number
+  /** Régime du repas ; absent = non renseigné (jamais deviné). */
+  dietType?: DietType
 }
 
 export interface MealTpl {
@@ -128,6 +141,7 @@ export interface MealTpl {
   carbs: number
   fat: number
   note?: string
+  dietType?: DietType
 }
 
 export interface CardioEntry {
@@ -176,6 +190,9 @@ export interface Measure {
   armR?: number
   thighL?: number
   thighR?: number
+  neck?: number
+  forearm?: number
+  calf?: number
 }
 
 export interface PhotoSet {
@@ -302,6 +319,7 @@ export interface Recipe {
   prepMinutes: number
   tags: string[]
   ingredients: string[]
+  plantProteinG?: number
 }
 
 export type WeekDay = 'lun' | 'mar' | 'mer' | 'jeu' | 'ven' | 'sam' | 'dim'
@@ -337,7 +355,234 @@ export interface CoachNotes {
 export const JOINT_ZONES: JointZone[] = ['epaules', 'coudes', 'poignets', 'bas_dos', 'hanches', 'genoux', 'ischios', 'chevilles']
 export const WEEK_DAYS: WeekDay[] = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim']
 
-export interface Db {
+// ---------- V3 « Système Unifié » ----------
+// Les formes reprises de Planner 2027 gardent les mêmes noms de champs, pour un import direct.
+
+export type Pillar = 'corps' | 'nutrition' | 'acting' | 'contenu' | 'etudes' | 'finances' | 'vie'
+export type HunterAttribute = 'for' | 'end' | 'agi' | 'vit' | 'int' | 'cha' | 'ric'
+export interface AttributeState {
+  xp: number
+  level: number
+}
+export type Rank = 'E' | 'D' | 'C' | 'B' | 'A' | 'S' | 'National'
+export interface Checkpoint {
+  id: string
+  date: string
+  testId: string
+  value: number
+  unit: string
+  rank?: Rank
+  /** Série testée et poids du jour : le rang ne bouge pas quand le poids change ensuite. */
+  load?: number
+  reps?: number
+  bodyweightKg?: number
+  note?: string
+}
+/** Mesures d'ossature (potentiel naturel Casey Butt, FFMI). Absent = pas encore mesuré. */
+export interface FrameMeasurements {
+  heightCm?: number
+  wristCm?: number
+  ankleCm?: number
+  targetBodyFatPct?: number
+  updatedAt?: string
+}
+export interface Quest {
+  id: string
+  title: string
+  pillar: Pillar
+  xpReward: number
+  recurrence: 'quotidienne' | 'hebdo' | 'unique'
+  pinned?: boolean
+  createdAt?: string
+  /** Jours « AAAA-MM-JJ » où la quête a été validée. */
+  completedDates: string[]
+  active: boolean
+}
+export type DayPeriod = 'matin' | 'aprem' | 'soir'
+export interface Task {
+  id: string
+  title: string
+  period: DayPeriod
+  dueDate?: string
+  done: boolean
+  doneAt?: string
+  xpReward: number
+  pillar: Pillar
+  /** Identifiant côté source externe, pour synchroniser sans doublon. */
+  externalId?: string
+  externalSource?: 'apple_reminders' | 'planner_2027'
+  externalList?: string
+  /** Heure « HH:MM » de l'échéance. */
+  dueTime?: string
+  /** Envoyer aussi vers Rappels. */
+  syncToPhone?: boolean
+  /** Dernier état coché commun avec Rappels. */
+  syncedDone?: boolean
+  updatedAt?: string
+}
+export interface GoalStep {
+  id: string
+  title: string
+  targetDate?: string
+  done: boolean
+}
+export interface Goal2027 {
+  id: string
+  title: string
+  current: number
+  target: number
+  unit: string
+  note: string
+  auto?: 'savings' | 'weight'
+  pillar?: Pillar
+  steps?: GoalStep[]
+}
+export interface VegeLog {
+  date: string
+  vegFruitPortions?: number
+  fiberGrams?: number
+  plants: string[]
+  supplementsTaken: string[]
+}
+export interface Supplement {
+  id: string
+  name: string
+  dose?: string
+  timing?: DayPeriod
+  active: boolean
+}
+export interface Casting {
+  id: string
+  project: string
+  date: string
+  type: string
+  status: 'preparer' | 'tournee' | 'envoyee' | 'callback' | 'clos'
+  note: string
+}
+export interface Scene {
+  id: string
+  title: string
+  character: string
+  updated: string
+  fields: Record<string, string>
+}
+export interface PieceData {
+  text: string
+  author: string
+  partner: string
+  known: boolean
+  takes: { id: string; date: string; seconds: number; note: string }[]
+  notes?: string
+}
+export interface ActingLab {
+  castings: Casting[]
+  scenes: Scene[]
+  dossier: Record<string, PieceData>
+  /** Numéro de tour → date de passage confirmée. */
+  rounds: Record<string, string>
+}
+export interface ContentItem {
+  id: string
+  title: string
+  stage: 'idee' | 'script' | 'tourne' | 'monte' | 'publie'
+  format: string
+  platform: string
+  date: string
+  publishedAt?: string
+}
+export interface ContentPipeline {
+  items: ContentItem[]
+  /** Lundi « AAAA-MM-JJ » → minutes créées et consommées. */
+  balance: Record<string, { create: number; consume: number }>
+}
+export interface Account {
+  id: string
+  name: string
+  amount: number
+  risky: boolean
+}
+export interface Transaction {
+  id: string
+  date: string
+  type: 'revenu' | 'depense' | 'epargne'
+  category: string
+  label: string
+  amount: number
+}
+export interface Finances {
+  accounts: Account[]
+  transactions: Transaction[]
+  budgets: Record<string, number>
+  noSpendDays: Record<string, boolean>
+  savingsGoal?: number
+}
+export interface Polaroid {
+  id: string
+  src: string
+  caption: string
+  x: number
+  y: number
+  rot: number
+  z: number
+  color: string
+}
+export interface MonthlyReset {
+  worked: string
+  blockers: string
+  priority: string
+  metrics: [string, string][]
+  savedAt: string
+}
+export interface RemindersSettings {
+  enabled: boolean
+  listName: string
+  lastSyncAt: string | null
+  /** Rappels dont la tâche a été supprimée ici : à ne pas réimporter. */
+  ignoredIds?: string[]
+}
+export interface Study {
+  id: string
+  title: string
+  kind: 'cours' | 'alternance' | 'examen' | 'rendu' | 'echeance'
+  start?: string
+  due: string
+  done: boolean
+  note: string
+}
+
+/** Clés ajoutées par la V3 ; leurs valeurs de départ sont dans server/v3-defaults.json. */
+export interface V3State {
+  xp: number
+  level: number
+  hunterStats: Partial<Record<HunterAttribute, AttributeState>>
+  checkpoints: Checkpoint[]
+  frameMeasurements: FrameMeasurements
+  quests: Quest[]
+  tasks: Task[]
+  goals2027: Goal2027[]
+  /** « AAAA-MM-JJ » → journal végé du jour. */
+  vegeLogs: Record<string, VegeLog>
+  supplementsCatalog: Supplement[]
+  actingLab: ActingLab
+  contentPipeline: ContentPipeline
+  finances: Finances
+  visionBoard: Polaroid[]
+  /** « AAAA-MM » → bilan du mois. */
+  monthlyResets: Record<string, MonthlyReset>
+  remindersSettings: RemindersSettings
+  studies: Study[]
+  vegeTransition: VegeTransition
+}
+export type DietType = 'omni' | 'pesco' | 'vege' | 'vegan'
+export type TransitionMode = 'vegetarien' | 'vegan'
+export interface VegeTransition {
+  targetMode: TransitionMode
+  windowDays: 14 | 30
+  /** Repas notés à la main : total du jour par type. */
+  quickMeals: Record<string, { date: string; omni: number; pesco: number; vege: number; vegan: number }>
+}
+
+export interface Db extends V3State {
   version: number
   settings: Settings
   program: Program
@@ -372,3 +617,16 @@ export type TabId =
   | 'dots'
   | 'report'
   | 'science'
+  | 'statut'
+  | 'quetes'
+  | 'muscles'
+  | 'checkpoints'
+  | 'projets'
+  | 'rangs'
+  | 'objectifs'
+  | 'calendrier'
+  | 'vision'
+  | 'contenu'
+  | 'etudes'
+  | 'finances'
+  | 'nuage'

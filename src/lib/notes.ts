@@ -50,7 +50,7 @@ function findDate(line: string, year: number): string {
 
 export function parseNotes(text: string, year = new Date().getFullYear()): NoteSession[] {
   const sessions: NoteSession[] = []
-  let session: NoteSession | null = null
+  let session = null as NoteSession | null // affectée par open() : évite que TypeScript la croie toujours nulle
   let names: string[] = [] // exercice(s) du bloc en cours (2 pour un superset)
   const open = (title: string, date = '') => {
     session = { title, date, exercises: [], ignored: [] }
