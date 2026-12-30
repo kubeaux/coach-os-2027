@@ -34,6 +34,8 @@ export interface Settings {
   theme?: 'papier' | 'systeme'
   /** Jour d'activation du Système : l'XP compte à partir de là. */
   hunterSince?: string
+  /** Après un import : recalcule le niveau sans annonce « Level up ». */
+  quietLevelUp?: boolean
   /** Cibles du traqueur végé ; absentes = 5 portions, 30 g de fibres, 30 plantes. */
   vege?: { portionTarget?: number; fiberTarget?: number; plantTarget?: number }
   supplementsSeeded?: boolean
@@ -386,13 +388,47 @@ export interface FrameMeasurements {
   targetBodyFatPct?: number
   updatedAt?: string
 }
+export type Freq = 'daily' | 'weekly' | 'monthly'
+export interface DateRange {
+  start: string
+  end?: string
+}
+export type WeekType = 'entreprise' | 'cours' | 'concours' | 'vacances' | 'aucun'
+export interface QuarterGoal {
+  id: string
+  title: string
+  /** « bloc », « test:<id> » ou « goal:<id> ». */
+  link?: string
+  done: boolean
+}
+export interface Quarter {
+  goals: QuarterGoal[]
+  review?: MonthlyReset
+}
 export interface Quest {
   id: string
   title: string
   pillar: Pillar
   xpReward: number
-  recurrence: 'quotidienne' | 'hebdo' | 'unique'
+  recurrence: 'quotidienne' | 'hebdo' | 'mensuelle' | 'unique'
   pinned?: boolean
+  // Habitude : présente quand la quête a un rythme, des minutes et un historique.
+  freq?: Freq
+  unit?: 'min' | 'fois'
+  target?: number
+  /** Minimum des jours chargés : garde la série, avec moins d'XP. */
+  min?: number
+  color?: string
+  note?: string
+  status?: 'active' | 'paused' | 'archived'
+  periods?: DateRange[]
+  pauses?: DateRange[]
+  /** « AAAA-MM-JJ » → minutes ou nombre de fois. */
+  log?: Record<string, number>
+  /** Mesure CoachOS qui la valide toute seule. */
+  auto?: 'sport' | 'pas' | 'sommeil'
+  /** Jour pour lequel elle est dans le Top 3. */
+  top3?: string
   createdAt?: string
   /** Jours « AAAA-MM-JJ » où la quête a été validée. */
   completedDates: string[]
@@ -416,6 +452,8 @@ export interface Task {
   dueTime?: string
   /** Envoyer aussi vers Rappels. */
   syncToPhone?: boolean
+  /** Jour pour lequel elle est dans le Top 3. */
+  top3?: string
   /** Dernier état coché commun avec Rappels. */
   syncedDone?: boolean
   updatedAt?: string
@@ -515,6 +553,8 @@ export interface Finances {
   budgets: Record<string, number>
   noSpendDays: Record<string, boolean>
   savingsGoal?: number
+  motoPaid?: boolean
+  motoBudget?: number
 }
 export interface Polaroid {
   id: string
@@ -548,10 +588,30 @@ export interface Study {
   due: string
   done: boolean
   note: string
+  /** Dates annoncées mais pas confirmées. */
+  indicative?: boolean
 }
 
 /** Clés ajoutées par la V3 ; leurs valeurs de départ sont dans server/v3-defaults.json. */
+/** Totaux d'une journée reçus d'Apple Santé (Yazio, Cronometer…). Un champ absent n'a pas été reçu : ce n'est pas 0. */
+export interface NutritionSync {
+  date: string
+  source: 'apple_health_nutrition'
+  kcal?: number
+  protein?: number
+  carbs?: number
+  fat?: number
+  fiber?: number
+  sourceName?: string
+  via?: string
+  updatedAt?: string
+}
+export type NutritionSourceId = 'meals' | 'sync'
+
 export interface V3State {
+  nutritionDailySync: Record<string, NutritionSync>
+  /** Choix manuel de la source d'un jour ; absent = automatique (repas détaillés d'abord). */
+  nutritionSource: Record<string, NutritionSourceId>
   xp: number
   level: number
   hunterStats: Partial<Record<HunterAttribute, AttributeState>>
@@ -572,6 +632,14 @@ export interface V3State {
   remindersSettings: RemindersSettings
   studies: Study[]
   vegeTransition: VegeTransition
+  /** Lundi → type de semaine choisi à la main (sinon alternance 3/3). */
+  weekTypes: Record<string, WeekType>
+  schedule: { nextBlockStart: string; nextBlockType: 'cours' | 'entreprise' }
+  /** « 2027-T1 » → objectifs et bilan du trimestre. */
+  quarters: Record<string, Quarter>
+  monthlyDrafts: Record<string, Pick<MonthlyReset, 'worked' | 'blockers' | 'priority'>>
+  /** Éléments déjà repris de l'ancien planner : supprimés ici, ils ne reviennent pas. */
+  plannerImported: string[]
 }
 export type DietType = 'omni' | 'pesco' | 'vege' | 'vegan'
 export type TransitionMode = 'vegetarien' | 'vegan'

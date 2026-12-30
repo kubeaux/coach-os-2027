@@ -19,6 +19,11 @@ const COLUMNS: { key: keyof PreviewDay; field: string; label: string; digits: nu
   { key: 'hrvMs', field: 'hrv', label: 'HRV SDNN (ms)', digits: 0 },
   { key: 'weightKg', field: 'weight', label: 'Poids (kg)', digits: 1 },
   { key: 'bodyFatPct', field: 'bodyFatPct', label: 'Masse grasse (%)', digits: 1 },
+  { key: 'dietaryKcal', field: 'dietaryKcal', label: 'Calories mangées', digits: 0 },
+  { key: 'proteinG', field: 'proteinG', label: 'Protéines (g)', digits: 0 },
+  { key: 'carbsG', field: 'carbsG', label: 'Glucides (g)', digits: 0 },
+  { key: 'fatG', field: 'fatG', label: 'Lipides (g)', digits: 0 },
+  { key: 'fiberG', field: 'fiberG', label: 'Fibres (g)', digits: 0 },
 ]
 
 function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
@@ -381,6 +386,7 @@ function Webhook({ settings, save }: { settings: AppleSettings; save: (patch: Pa
         <summary className="cursor-pointer font-semibold">Comment régler le raccourci</summary>
         <p className="mt-2 leading-relaxed" style={MUTED}>
           Dans Raccourcis : « Obtenir le contenu de l’URL », méthode POST, en-tête X-Coach-Token, corps JSON avec les champs utiles : steps (pas), sleepHours (sommeil), restingHr (pouls repos), hrvMs (HRV), weightKg (poids), bodyFatPct (masse grasse). Planifie-le chaque matin dans « Automatisation ».
+          Nutrition (Yazio, Cronometer) : dietaryKcal, proteinG, carbsG, fatG, fiberG — envoie la somme du jour pour chacun, plutôt le soir ; pour un envoi le lendemain, ajoute date (AAAA-MM-JJ) de la veille.
         </p>
       </details>
 

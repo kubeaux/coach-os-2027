@@ -1,6 +1,6 @@
 import type { Db, MealEntry, MealSlot, Recipe, WeekDay } from '../types'
 import { addDays, fmtLong, todayStr } from './dates'
-import { avgWeight, dailyOf, dayTotals, fmt, periodMacros, uid } from './calc'
+import { avgWeight, dailyOf, dayTotals, fmt, nutritionOf, periodMacros, uid } from './calc'
 import { dietOfTags } from './transition'
 
 export const SLOTS: MealSlot[] = ['petit-dej', 'dejeuner', 'collation', 'diner']
@@ -123,12 +123,14 @@ export function coachAdvice(db: Db, date: string): CoachAdvice {
   const isToday = date === today
   const t = db.settings.targets
   const left = remaining(db, date)
-  const totals = dayTotals(db, date)
+  const n = nutritionOf(db, date)
+  const totals = n.totals
   const lines: CoachAdvice['lines'] = []
-  const hasMeals = db.meals.some((m) => m.date === date)
 
   // 1) Protéines restantes
-  if (left.protein > 1) {
+  if (n.source === 'sync' && !n.known.protein) {
+    lines.push({ id: 'protein', tone: 'info', text: 'Protéines non reçues d’Apple Santé pour ce jour.' })
+  } else if (left.protein > 1) {
     lines.push({
       id: 'protein',
       tone: 'info',
@@ -141,7 +143,7 @@ export function coachAdvice(db: Db, date: string): CoachAdvice {
   // 2) Écart de calories moyen sur 7 jours
   // Sur 7 journées terminées : celle en cours, incomplète, fausserait la moyenne.
   const week = periodMacros(db, addDays(today, -7), addDays(today, -1))
-  if (week.avg && week.days >= 3) {
+  if (week.avg && week.counts.kcal >= 3) {
     const dev = (week.avg.kcal - t.kcal) / t.kcal
     const pct = Math.round(Math.abs(dev) * 100)
     if (Math.abs(dev) > 0.1) {
@@ -178,6 +180,8 @@ export function coachAdvice(db: Db, date: string): CoachAdvice {
   if (isToday) {
     if (db.recipes.length === 0) {
       noSuggestionReason = 'Ajoute des recettes au catalogue pour recevoir une idée adaptée.'
+    } else if (n.source === 'sync' && !n.known.kcal) {
+      noSuggestionReason = 'Calories non reçues d’Apple Santé : impossible de proposer un plat adapté.'
     } else if (left.kcal < 150) {
       noSuggestionReason = 'Il reste très peu de calories : rien à ajouter, sauf une collation protéinée si tu es en dessous de ta cible.'
     } else {
@@ -189,13 +193,15 @@ export function coachAdvice(db: Db, date: string): CoachAdvice {
     }
   }
 
-  const headline = !hasMeals
+  const headline = n.source === 'sync' && !n.known.kcal
+    ? 'Calories non reçues d’Apple Santé pour ce jour.'
+    : n.source === null
     ? isToday ? `Il te reste ${fmt(Math.max(0, left.kcal), 0)} kcal à placer aujourd’hui.` : 'Aucun repas enregistré ce jour-là.'
     : left.kcal < 0
       ? `Tu as dépassé ta cible de ${fmt(-left.kcal, 0)} kcal. Pas de panique : on regarde la moyenne sur 7 jours.`
       : isToday
-        ? `Il te reste ${fmt(left.kcal, 0)} kcal et ${fmt(Math.max(0, left.protein), 0)} g de protéines.`
-        : `Total du jour : ${fmt(totals.kcal, 0)} kcal et ${fmt(totals.protein, 0)} g de protéines.`
+        ? `Il te reste ${fmt(left.kcal, 0)} kcal et ${n.known.protein || n.source === null ? fmt(Math.max(0, left.protein), 0) : '—'} g de protéines.`
+        : `Total du jour : ${fmt(totals.kcal, 0)} kcal et ${n.known.protein ? fmt(totals.protein, 0) : '—'} g de protéines.`
   return { headline, lines, suggestion, noSuggestionReason }
 }
 
@@ -204,6 +210,7 @@ export function buildNutritionReport(db: Db, date: string): string {
   const t = db.settings.targets
   const tot = dayTotals(db, date)
   const meals = db.meals.filter((m) => m.date === date)
+  const n = nutritionOf(db, date)
   const left = remaining(db, date)
   const week = periodMacros(db, addDays(todayStr(), -6), todayStr())
   const water = dailyOf(db, date).water
@@ -212,10 +219,12 @@ export function buildNutritionReport(db: Db, date: string): string {
   L.push(`# Bilan nutrition — ${fmtLong(date)}`)
   L.push('')
   L.push(`Phase : ${db.settings.phase}`)
-  L.push(`Calories : ${fmt(tot.kcal, 0)} / ${fmt(t.kcal, 0)} kcal`)
-  L.push(`Protéines : ${fmt(tot.protein, 0)} / ${fmt(t.protein, 0)} g · Glucides : ${fmt(tot.carbs, 0)} / ${fmt(t.carbs, 0)} g · Lipides : ${fmt(tot.fat, 0)} / ${fmt(t.fat, 0)} g`)
+  if (n.source === 'sync') L.push('Totaux importés d’Yazio / Apple Santé (les repas listés plus bas ne sont pas additionnés).')
+  const got = (k: 'kcal' | 'protein' | 'carbs' | 'fat', v: number) => (n.source === 'sync' && !n.known[k] ? '—' : fmt(v, 0))
+  L.push(`Calories : ${got('kcal', tot.kcal)} / ${fmt(t.kcal, 0)} kcal`)
+  L.push(`Protéines : ${got('protein', tot.protein)} / ${fmt(t.protein, 0)} g · Glucides : ${got('carbs', tot.carbs)} / ${fmt(t.carbs, 0)} g · Lipides : ${got('fat', tot.fat)} / ${fmt(t.fat, 0)} g`)
   L.push(`Hydratation : ${water === undefined ? 'non renseignée' : `${fmt(water, 2)} / ${fmt(t.water, 1)} L`}`)
-  L.push(`Reste : ${fmt(left.kcal, 0)} kcal · ${fmt(left.protein, 0)} g P · ${fmt(left.carbs, 0)} g G · ${fmt(left.fat, 0)} g L`)
+  L.push(`Reste : ${got('kcal', left.kcal)} kcal · ${got('protein', left.protein)} g P · ${got('carbs', left.carbs)} g G · ${got('fat', left.fat)} g L`)
   L.push('')
   L.push('## Repas')
   if (!meals.length) L.push('- Aucun repas enregistré')

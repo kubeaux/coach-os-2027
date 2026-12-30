@@ -195,10 +195,11 @@ function LevelUp() {
   const [toast, setToast] = useState<number | null>(null)
 
   useEffect(() => {
-    if (db.settings.hunterSince && xp === db.xp && level <= db.level) return
-    if (level > db.level) setToast(level)
-    update((d) => ({ ...d, xp, level: Math.max(d.level, level), settings: { ...d.settings, hunterSince: d.settings.hunterSince ?? today } }))
-  }, [xp, level, db.xp, db.level, db.settings.hunterSince, today, update])
+    const quiet = db.settings.quietLevelUp
+    if (db.settings.hunterSince && xp === db.xp && level <= db.level && !quiet) return
+    if (level > db.level && !quiet) setToast(level)
+    update((d) => ({ ...d, xp, level: Math.max(d.level, level), settings: { ...d.settings, hunterSince: d.settings.hunterSince ?? today, quietLevelUp: undefined } }))
+  }, [xp, level, db.xp, db.level, db.settings.hunterSince, db.settings.quietLevelUp, today, update])
 
   useEffect(() => {
     if (toast === null) return

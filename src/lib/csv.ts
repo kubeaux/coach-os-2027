@@ -1,4 +1,4 @@
-import type { Checkin, Db, ExerciseLog, SetLog, WorkoutLog } from '../types'
+import type { Checkin, Db, ExerciseLog, SetLog, Transaction, WorkoutLog } from '../types'
 import { patchDaily } from './actions'
 import { e1rm, uid, weekOf } from './calc'
 
@@ -479,3 +479,139 @@ export const TEMPLATE_SESSIONS = `date,seance,exercice,charge,reps,rir
 `
 export const TEMPLATE_DAILY = `date,sommeil_h,pas,pouls_repos,hrv_ms,stress,poids_kg,masse_grasse_pct
 `
+
+// ---------- Relevés bancaires (porté du Planner 2027) ----------
+/** UTF-8, sinon Windows-1252 (exports de banques françaises). */
+export function decodeText(buffer: ArrayBuffer): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buffer)
+  } catch {
+    return new TextDecoder('windows-1252').decode(buffer)
+  }
+}
+
+const BANK_DATES = ['date', 'date operation', 'date de l operation', 'date d operation', 'dateop', 'date de comptabilisation', 'jour']
+
+/** Ignore les lignes placées avant les en-têtes (nom du compte, solde…). */
+export function parseBankCsv(text: string): ParsedCsv {
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/)
+  const header = lines.slice(0, 10).findIndex((l) => {
+    const cells = l.split(/[;,\t]/)
+    return cells.length > 1 && cells.some((c) => BANK_DATES.includes(norm(c)))
+  })
+  return parseCsv(lines.slice(Math.max(0, header)).join('\n'))
+}
+
+/** « 1 234,56 », « 1.234,56 », « -12,50 € », « (8.00) ». Un séparateur suivi de 3 chiffres = milliers. */
+const cleanAmount = (raw: string) => raw.replace(/[\s€$]|EUR/gi, '').replace(/−/g, '-')
+
+/** « 12.500 » : douze mille cinq cents ou douze euros cinquante ? On le signale. */
+export const isAmbiguousAmount = (raw: string) => /^\d{1,3}[.,]\d{3}$/.test(cleanAmount(raw).replace(/^\((.*)\)$/, '$1').replace(/^[+-]/, ''))
+
+export function parseAmount(raw: string): number | null {
+  let s = cleanAmount(raw)
+  let sign = 1
+  if (/^\(.*\)$/.test(s)) {
+    sign = -1
+    s = s.slice(1, -1)
+  }
+  if (/^[+-]/.test(s)) {
+    if (s[0] === '-') sign = -sign
+    s = s.slice(1)
+  }
+  if (!/^\d[\d.,]*$/.test(s)) return null
+  const last = Math.max(s.lastIndexOf(','), s.lastIndexOf('.'))
+  const decimals = last < 0 ? 0 : s.length - last - 1
+  const isDecimal = last >= 0 && decimals <= 2
+  const whole = isDecimal ? s.slice(0, last) : s
+  if (!isDecimal && last >= 0 && /^0\d*[.,]/.test(s)) return null // « 0,500 » n'est pas 500
+  if (/[.,]/.test(whole) && !/^\d{1,3}([.,]\d{3})+$/.test(whole)) return null
+  if (last >= 0 && !isDecimal && decimals !== 3) return null
+  const n = Number(whole.replace(/[.,]/g, '') + (isDecimal ? `.${s.slice(last + 1)}` : ''))
+  return Number.isFinite(n) ? sign * n : null
+}
+
+export interface BankMapping {
+  date: number
+  label: number
+  amount: number
+  category: number
+  debit: number
+  credit: number
+}
+
+const findColumn = (headers: string[], names: string[]) => headers.findIndex((h) => names.includes(norm(h.replace(/\s*\(.*\)$/, ''))))
+
+export const guessBankMapping = (headers: string[]): BankMapping => ({
+  date: findColumn(headers, BANK_DATES),
+  label: findColumn(headers, ['libelle', 'label', 'description', 'intitule', 'libelle operation', 'libelle simplifie', 'nom']),
+  amount: findColumn(headers, ['montant', 'amount', 'somme', 'montant eur']),
+  category: findColumn(headers, ['categorie', 'category']),
+  debit: findColumn(headers, ['debit']),
+  credit: findColumn(headers, ['credit']),
+})
+
+export interface BankRow {
+  line: number
+  error?: string
+  duplicate: boolean
+  ambiguous: boolean
+  date: string
+  label: string
+  amount: number
+  type: Transaction['type']
+  category: string
+  unknownCategory: string
+}
+
+const txKey = (date: string, amount: number, label: string) => `${date}|${Math.round(Math.abs(amount) * 100)}|${norm(label)}`
+
+export function bankRows(csv: ParsedCsv, map: BankMapping, positiveIs: 'depense' | 'revenu', existing: Transaction[], categories: string[]) {
+  const cell = (row: string[], i: number) => (i >= 0 ? (row[i] ?? '') : '')
+  const signedAmount = (row: string[]) => {
+    if (map.amount >= 0) return parseAmount(cell(row, map.amount))
+    const debit = parseAmount(cell(row, map.debit))
+    if (debit) return -Math.abs(debit)
+    const credit = parseAmount(cell(row, map.credit))
+    return credit ? Math.abs(credit) : null
+  }
+  const hasNegative = map.amount < 0 || csv.rows.some((r) => (signedAmount(r) ?? 0) < 0)
+
+  // On compte les occurrences : deux cafés identiques le même jour sont légitimes.
+  const known = new Map<string, number>()
+  for (const t of existing) {
+    const k = txKey(t.date, t.amount, t.label)
+    known.set(k, (known.get(k) ?? 0) + 1)
+  }
+
+  const rows = csv.rows.map((row, i): BankRow => {
+    // Certaines banques écrivent l'année sur deux chiffres (28/12/26).
+    const date = parseDate(cell(row, map.date).replace(/^(\d{1,2}[/.-]\d{1,2}[/.-])(\d{2})$/, '$120$2'))
+    const amount = signedAmount(row)
+    const used = map.amount >= 0 ? map.amount : parseAmount(cell(row, map.debit)) ? map.debit : map.credit
+    const label = cell(row, map.label)
+    const raw = cell(row, map.category)
+    const match = categories.find((c) => norm(c) === norm(raw))
+    const savings = ['epargne', 'savings'].includes(norm(raw))
+    let type: Transaction['type'] = hasNegative ? ((amount ?? 0) < 0 ? 'depense' : 'revenu') : positiveIs
+    if (savings) type = 'epargne'
+    const error = !date ? 'Date illisible' : amount === null ? 'Montant illisible' : amount === 0 ? 'Montant nul' : undefined
+    let duplicate = false
+    if (!error) {
+      const k = txKey(date!, amount!, label)
+      const left = known.get(k) ?? 0
+      if (left > 0) {
+        duplicate = true
+        known.set(k, left - 1)
+      }
+    }
+    return {
+      line: i + 1, error, duplicate, ambiguous: amount !== null && isAmbiguousAmount(cell(row, used)), label, type,
+      date: date ?? cell(row, map.date),
+      amount: Math.abs(amount ?? 0),
+      category: match ?? (categories.includes('Autre') ? 'Autre' : categories[0]),
+      unknownCategory: !match && !savings ? raw : '',
+    }
+  })
+  return { rows, hasNegative }
+}

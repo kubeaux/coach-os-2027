@@ -2,11 +2,12 @@ import { useMemo, useState, type MouseEvent } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import type { Db } from '../types'
 import { useDb } from '../lib/store'
+import { isChecked, isHabit, isPaused, valueOn } from '../lib/habits'
 import { MONTHS_SHORT, addDays, daysInMonth, fmtLong, todayStr, weekdayOf } from '../lib/dates'
-import { metricDone, activeSessions, dailyOf, dayTotals, fmt, hasMeals, stepsTarget } from '../lib/calc'
+import { metricDone, activeSessions, dailyOf, fmt, hasNutrition, nutritionOf, stepsTarget } from '../lib/calc'
 
 interface Metric {
-  id: keyof typeof metricDone
+  id: string
   label: string
   sub: string
   color: string
@@ -33,10 +34,27 @@ interface Tip {
   lines: string[]
 }
 
+/** Les habitudes non archivées s'ajoutent aux mesures sport et santé. */
+const habitMetrics = (db: Db): Metric[] =>
+  db.quests
+    .filter((q) => isHabit(q) && q.status !== 'archived')
+    .map((q) => ({ id: q.id, label: q.title, sub: q.freq === 'daily' ? 'objectif ou minimum atteint' : 'jour avec une réalisation', color: q.color ?? '#38bdf8' }))
+
+const isDoneOn = (db: Db, id: string, date: string) => {
+  const quest = db.quests.find((q) => q.id === id)
+  return quest ? isChecked(db, quest, date) : metricDone[id as keyof typeof metricDone](db, date)
+}
+
 /** Détail précis d'un jour pour un indicateur. */
 function detail(db: Db, id: Metric['id'], date: string): string[] {
   const t = db.settings.targets
   const d = dailyOf(db, date)
+  const quest = db.quests.find((q) => q.id === id)
+  if (quest) {
+    const v = valueOn(db, quest, date)
+    if (isPaused(quest, date)) return ['En pause']
+    return [v ? `${fmt(v, 0)} ${quest.unit === 'min' ? 'min' : 'fois'}` : 'Rien de saisi']
+  }
   switch (id) {
     case 'muscu': {
       const logs = db.logs.filter((l) => l.date === date && l.exercises.some((e) => e.sets.length))
@@ -47,9 +65,10 @@ function detail(db: Db, id: Metric['id'], date: string): string[] {
       })
     }
     case 'proteines': {
-      if (!hasMeals(db, date)) return ['Aucun repas saisi']
-      const p = dayTotals(db, date).protein
-      return [`${fmt(p, 0)} g / ${fmt(t.protein, 0)} g (${Math.round((p / t.protein) * 100)} %)`, 'Seuil : 90 % de la cible']
+      const n = nutritionOf(db, date)
+      if (!hasNutrition(db, date) || !n.known.protein) return ['Protéines non renseignées']
+      const p = n.totals.protein
+      return [...(n.source === 'sync' ? ['Importé · Yazio / Apple Santé'] : []), `${fmt(p, 0)} g / ${fmt(t.protein, 0)} g (${Math.round((p / t.protein) * 100)} %)`, 'Seuil : 90 % de la cible']
     }
     case 'pas': {
       const goal = stepsTarget(db, date)
@@ -61,6 +80,8 @@ function detail(db: Db, id: Metric['id'], date: string): string[] {
       const c = d.cardio ?? []
       return c.length ? c.map((x) => `${x.type} · ${x.minutes} min · ${x.intensity.toLowerCase()}`) : ['Aucun cardio saisi']
     }
+    default:
+      return []
   }
 }
 
@@ -112,12 +133,12 @@ export default function DotsTab() {
   }
 
   const stats = useMemo(() => {
-    return METRICS.map((m) => {
+    return [...METRICS, ...habitMetrics(db)].map((m) => {
       const done = new Set<string>()
       for (let mo = 0; mo < 12; mo++) {
         for (let d = 1; d <= daysInMonth(year, mo); d++) {
           const k = `${year}-${pad(mo + 1)}-${pad(d)}`
-          if (k <= today && metricDone[m.id](db, k)) done.add(k)
+          if (k <= today && isDoneOn(db, m.id, k)) done.add(k)
         }
       }
       const streak = m.id === 'muscu' ? weekStreaks(db, year, today) : dayStreaks(done, year, today)
@@ -207,7 +228,7 @@ export default function DotsTab() {
           {tip.lines.map((l, i) => <div key={i} className="mt-0.5 tabular-nums text-zinc-200">{l}</div>)}
         </div>
       )}
-      <p className="mt-6 text-center text-xs text-zinc-400">Les points s’allument automatiquement à partir de tes séances, repas, pas, sommeil et cardio.</p>
+      <p className="mt-6 text-center text-xs text-zinc-400">Les points s’allument automatiquement à partir de tes séances, repas, pas, sommeil, cardio et habitudes.</p>
     </div>
   )
 }

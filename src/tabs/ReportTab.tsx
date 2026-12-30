@@ -7,11 +7,12 @@ import { JOINT_ZONES } from '../types'
 import { ZONE_LABEL, hrvMetricOf } from '../lib/recovery'
 import { METHOD_LABEL } from '../components/ScanModal'
 import { useDb } from '../lib/store'
+import { MonthReview, QuarterReviews } from '../components/PeriodReview'
 import { addDays, fmtFull, fmtLong, fmtShort, range, todayStr } from '../lib/dates'
 import {
-  acwr, activeSessions, avg, avgWeight, bestE1rm, dailyOf, dayTotals, fmt, hasMeals, logsSorted, metricDone, periodMacros, readiness, stepsTarget, targetRir, weekOf,
+  acwr, activeSessions, avg, avgWeight, bestE1rm, dailyOf, fmt, nutritionOf, logsSorted, metricDone, periodMacros, readiness, stepsTarget, targetRir, weekOf,
 } from '../lib/calc'
-import { Alert, Badge, Card, CopyButton, Empty, Field, PageTitle, inputCls } from '../components/ui'
+import { Alert, Badge, Btn, Card, CopyButton, Empty, Field, PageTitle, inputCls } from '../components/ui'
 
 const MEASURE_FIELDS: { key: keyof Omit<Measure, 'date'>; label: string }[] = [
   { key: 'waist', label: 'Taille' }, { key: 'chest', label: 'Poitrine' }, { key: 'shoulders', label: 'Épaules' },
@@ -220,7 +221,7 @@ function E1rmChart({ db }: { db: Db }) {
   )
 }
 
-export default function ReportTab() {
+function BlockReport() {
   const { db, update } = useDb()
   const today = todayStr()
   const { settings } = db
@@ -245,12 +246,12 @@ export default function ReportTab() {
       w, from, to, started: from <= today,
       done,
       weight: avgWeight(db, from, to),
-      protein: ds.filter((d) => hasMeals(db, d) && metricDone.proteines(db, d)).length,
+      protein: ds.filter((d) => metricDone.proteines(db, d)).length,
       proteinDays: ds.length,
       steps: ds.filter((d) => metricDone.pas(db, d)).length,
       sleep: ds.filter((d) => metricDone.sommeil(db, d)).length,
       cardio: ds.filter((d) => metricDone.cardio(db, d)).length,
-      kcal: periodMacros(db, from, upTo).avg?.kcal,
+      kcal: periodMacros(db, from, upTo).avg?.kcal || undefined,
     }
   })
 
@@ -273,7 +274,6 @@ export default function ReportTab() {
 
   return (
     <div className="space-y-4">
-      <PageTitle title="Rapport 4 semaines & Check-in" subtitle="Tout est calculé à partir de ce que tu saisis." />
 
       <Card
         title="Check-in hebdo pour ton coach"
@@ -371,8 +371,22 @@ export default function ReportTab() {
         {painRows.length ? (
           <ul className="space-y-1 text-sm">{painRows.map((p, i) => <li key={i} className="rounded-xl bg-rose-50 px-3 py-2 text-rose-800 dark:bg-rose-950/50 dark:text-rose-200">{p.name} — {fmtShort(p.date)}</li>)}</ul>
         ) : <p className="text-sm text-slate-500 dark:text-slate-400">Aucune douleur signalée sur la période.</p>}
-        <p className="mt-4 text-xs text-slate-500 dark:text-slate-400">Calories du jour pour comparaison : {fmt(dayTotals(db, today).kcal, 0)} kcal aujourd’hui.</p>
+        <p className="mt-4 text-xs text-slate-500 dark:text-slate-400">Calories du jour pour comparaison : {(() => { const n = nutritionOf(db, today); return n.source === 'sync' && !n.known.kcal ? '—' : fmt(n.totals.kcal, 0) })()} kcal aujourd’hui.</p>
       </Card>
+    </div>
+  )
+}
+
+const VIEWS = [['bloc', '4 semaines & check-in'], ['mois', 'Mois'], ['trimestre', 'Trimestre']] as const
+
+/** Tous les bilans au même endroit. */
+export default function ReportTab() {
+  const [view, setView] = useState<(typeof VIEWS)[number][0]>('bloc')
+  return (
+    <div className="space-y-4">
+      <PageTitle title="Bilans" subtitle="Tout est calculé à partir de ce que tu saisis." />
+      <div className="flex flex-wrap gap-1">{VIEWS.map(([id, label]) => <Btn key={id} variant={view === id ? 'primary' : 'soft'} aria-pressed={view === id} onClick={() => setView(id)}>{label}</Btn>)}</div>
+      {view === 'bloc' ? <BlockReport /> : view === 'mois' ? <MonthReview /> : <QuarterReviews />}
     </div>
   )
 }

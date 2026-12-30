@@ -8,6 +8,8 @@ import { RANK_COLOR, globalRank } from '../lib/RankEngine'
 import { ATTRIBUTES, attributeScores, dayReadiness, jarvis, levelFromXp, lifeBalance, streak, totalXp, xpEvents } from '../lib/hunter'
 import MuscleBodyMap from '../components/MuscleBodyMap'
 import { PotentialStatusCard, TransitionStatusCard } from '../components/TransitionCards'
+import DayCard from '../components/DayCard'
+import { currentQuarter, quarterBadge } from '../lib/schedule'
 import { Btn, Card } from '../components/ui'
 
 function EnergySlider({ today }: { today: string }) {
@@ -65,7 +67,10 @@ export default function StatusTab({ goTab, goLive, openTransition }: { goTab: (t
             <span className="text-[10px] tracking-widest uppercase">Rang</span>
           </div>
           <div className="min-w-[14rem] flex-1">
-            <p className="text-xs tracking-[0.25em] text-[#38BDF8] uppercase">Chasseur</p>
+            <p className="flex flex-wrap items-center gap-2 text-xs tracking-[0.25em] text-[#38BDF8] uppercase">
+              Chasseur
+              <button onClick={() => goTab('objectifs')} className="rounded-full border border-[#F59E0B]/50 px-2 py-0.5 tracking-normal text-[#F59E0B] normal-case">{quarterBadge(currentQuarter(today))}</button>
+            </p>
             <h1 className="font-editorial text-3xl leading-tight">{db.settings.firstName} · Niveau {level}</h1>
             <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-label="Expérience" aria-valuemin={0} aria-valuemax={need} aria-valuenow={into}>
               <div className="h-full rounded-full bg-gradient-to-r from-[#0EA5E9] to-[#7DD3FC] shadow-[0_0_10px_#38BDF8] transition-all duration-700" style={{ width: `${(into / need) * 100}%` }} />
@@ -83,7 +88,8 @@ export default function StatusTab({ goTab, goLive, openTransition }: { goTab: (t
         </div>
       </section>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <DayCard goTab={goTab} />
         <PotentialStatusCard onOpen={() => goTab('checkpoints')} />
         <TransitionStatusCard onOpen={openTransition} />
 

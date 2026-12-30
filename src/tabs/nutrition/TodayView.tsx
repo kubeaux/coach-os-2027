@@ -5,26 +5,26 @@ import { useDb } from '../../lib/store'
 import { patchDaily } from '../../lib/actions'
 import { deleteFile, uploadImage } from '../../lib/api'
 import { addDays, fmtLong, todayStr } from '../../lib/dates'
-import { avgWeight, dailyOf, dayTotals, fmt, uid } from '../../lib/calc'
+import { avgWeight, dailyOf, fmt, mealTotals, nutritionOf, uid } from '../../lib/calc'
 import { SLOTS, SLOT_LABEL, buildNutritionReport, coachAdvice, compareMeals, currentSlot, isUrlReferenced, logMeal, remaining, slotOfMeal } from '../../lib/nutrition'
 import { dailySource, lastDays, sourcesIn } from '../../lib/recovery'
 import ScanModal from '../../components/ScanModal'
 import { MealThumb } from '../../components/RecipeVisual'
 import { Alert, Badge, Btn, Card, Empty, Field, Modal, NumField, copyText, inputCls } from '../../components/ui'
 import { DIETS, rememberDiet } from '../../lib/transition'
-import type { DietType } from '../../types'
+import type { DietType, NutritionSourceId } from '../../types'
 
 const MUTED = { color: 'var(--muted)' }
 const SRC_LABEL: Record<DataSource, string> = { saisi: 'Saisi', importe: 'Importé', estime: 'Estimé' }
 const COLORS = { protein: '#4E7E56', carbs: '#D48436', fat: '#B5465F', water: '#5B8FA8' }
 
-function Macro({ label, value, target, color }: { label: string; value: number; target: number; color: string }) {
+function Macro({ label, value, target, color, known }: { label: string; value: number; target: number; color: string; known: boolean }) {
   const pct = target > 0 ? Math.min(100, (value / target) * 100) : 0
   return (
     <div>
       <div className="flex items-baseline justify-between text-sm">
         <span className="font-medium">{label}</span>
-        <span className="tabular-nums" style={MUTED}><b className="text-[color:var(--ink)]">{fmt(value, 0)}</b>g / {fmt(target, 0)}g</span>
+        <span className="tabular-nums" style={MUTED}><b className="text-[color:var(--ink)]">{known ? fmt(value, 0) : '—'}</b>g / {fmt(target, 0)}g</span>
       </div>
       <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-black/[0.07] dark:bg-white/[0.1]" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={target} aria-valuenow={Math.round(value)}>
         <div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, background: value > target * 1.1 ? '#C95B6E' : color }} />
@@ -40,7 +40,12 @@ export default function TodayView({ date, setDate, goTab }: { date: string; setD
   const t = db.settings.targets
   const today = todayStr()
   const isToday = date === today
-  const totals = dayTotals(db, date)
+  const nutri = nutritionOf(db, date)
+  const totals = nutri.totals
+  const fromSync = nutri.source === 'sync'
+  const known = (k: 'kcal' | 'protein' | 'carbs' | 'fat') => nutri.source === null || nutri.known[k]
+  const pickSource = (source: NutritionSourceId) => update((d) => ({ ...d, nutritionSource: { ...d.nutritionSource, [date]: source } }))
+  const autoSource = () => update((d) => ({ ...d, nutritionSource: Object.fromEntries(Object.entries(d.nutritionSource).filter(([k]) => k !== date)) }))
   const left = remaining(db, date)
   const water = dailyOf(db, date).water ?? 0
   const meals = db.meals.filter((m) => m.date === date).sort(compareMeals)
@@ -110,7 +115,8 @@ export default function TodayView({ date, setDate, goTab }: { date: string; setD
 
   // ----- Pied de carte -----
   const over = left.kcal < 0
-  const dinnerOpen = isToday && meals.length > 0 && !meals.some((m) => slotOfMeal(m) === 'diner')
+  const dinnerOpen = isToday && (fromSync || (meals.length > 0 && !meals.some((m) => slotOfMeal(m) === 'diner')))
+  const rest = (k: 'kcal' | 'protein' | 'carbs' | 'fat') => (known(k) ? signed(left[k]) : '—')
   const footLabel = dinnerOpen ? 'Reste pour le dîner' : isToday ? 'Reste pour aujourd’hui' : 'Reste pour ce jour'
 
   // ----- Bilan corporel -----
@@ -140,6 +146,28 @@ export default function TodayView({ date, setDate, goTab }: { date: string; setD
         {!isToday && <Btn variant="ghost" className="!py-1" onClick={() => setDate(today)}>Revenir à aujourd’hui</Btn>}
       </div>
 
+      {nutri.sync && (
+        <section className="card-paper flex flex-wrap items-center gap-x-4 gap-y-2 p-4" aria-label="Source des totaux du jour">
+          {fromSync && <Badge>Importé · Yazio / Apple Santé</Badge>}
+          {nutri.both ? (
+            <>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Source des totaux">
+                {([['meals', 'Mes repas CoachOS', mealTotals(db, date).kcal], ['sync', 'Yazio / Apple Santé', nutri.sync.kcal]] as const).map(([id, label, kcal]) => (
+                  <button
+                    key={id} onClick={() => pickSource(id)} aria-pressed={nutri.source === id}
+                    className={`rounded-full px-3 py-1.5 text-xs font-semibold tabular-nums ${nutri.source === id ? 'bg-[#1C3426] text-[#F4F1EA] dark:bg-[#74A87F] dark:text-[#10170F]' : 'border border-[color:var(--border-soft)]'}`}
+                  >{label} · {fmt(kcal, 0)} kcal</button>
+                ))}
+              </div>
+              {db.nutritionSource[date] && <button onClick={autoSource} className="text-xs underline" style={MUTED}>Revenir en automatique</button>}
+              <p className="w-full text-xs" style={MUTED}>Les deux sources ne sont jamais additionnées. En automatique, tes repas détaillés passent avant l’import.</p>
+            </>
+          ) : (
+            <p className="text-xs" style={MUTED}>{fromSync ? `Totaux reçus${nutri.sync.sourceName ? ` de « ${nutri.sync.sourceName} »` : ''}. Dès qu’un repas est noté ici pour ce jour, tes repas prennent le dessus.` : ''}</p>
+          )}
+        </section>
+      )}
+
       {/* ===== Bandeau supérieur 3 colonnes ===== */}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.25fr)_minmax(0,1.25fr)]">
         <section className="card-paper cream flex flex-col items-center justify-center p-5 text-center" aria-label="Dernier repas">
@@ -159,8 +187,8 @@ export default function TodayView({ date, setDate, goTab }: { date: string; setD
               <div className="mt-3 flex h-[144px] w-[144px] items-center justify-center rounded-full bg-gradient-to-br from-[#F1E6D2] to-[#E6D3B3] text-[#8C6A2F] dark:from-[#2A2518] dark:to-[#3A3220] dark:text-[#D9B97A]">
                 <Utensils size={44} strokeWidth={1.4} />
               </div>
-              <div className="font-editorial mt-3 text-xl leading-tight">Pas encore de repas</div>
-              <div className="mt-0.5 text-xs" style={MUTED}>Ajoute le premier : la vignette apparaît ici.</div>
+              <div className="font-editorial mt-3 text-xl leading-tight">{fromSync ? 'Aucun repas détaillé' : 'Pas encore de repas'}</div>
+              <div className="mt-0.5 text-xs" style={MUTED}>{fromSync ? 'Les totaux viennent d’Apple Santé.' : 'Ajoute le premier : la vignette apparaît ici.'}</div>
             </>
           )}
         </section>
@@ -168,7 +196,7 @@ export default function TodayView({ date, setDate, goTab }: { date: string; setD
         <section className="card-paper flex flex-col justify-center gap-2 p-5" aria-label="Macros du jour">
           <div>
             <div className="flex items-baseline justify-between gap-2">
-              <div className="font-editorial text-5xl leading-none">{fmt(totals.kcal, 0)}</div>
+              <div className="font-editorial text-5xl leading-none">{known('kcal') ? fmt(totals.kcal, 0) : '—'}</div>
               <div className="text-right text-sm" style={MUTED}>kcal consommées / <b className="text-[color:var(--ink)]">{fmt(t.kcal, 0)}</b></div>
             </div>
             <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-black/[0.07] dark:bg-white/[0.1]" role="progressbar" aria-label="Calories" aria-valuemin={0} aria-valuemax={t.kcal} aria-valuenow={Math.round(totals.kcal)}>
@@ -176,9 +204,9 @@ export default function TodayView({ date, setDate, goTab }: { date: string; setD
             </div>
           </div>
           <div className="mt-4 space-y-3">
-            <Macro label="Protéines" value={totals.protein} target={t.protein} color={COLORS.protein} />
-            <Macro label="Glucides" value={totals.carbs} target={t.carbs} color={COLORS.carbs} />
-            <Macro label="Lipides" value={totals.fat} target={t.fat} color={COLORS.fat} />
+            <Macro label="Protéines" value={totals.protein} target={t.protein} color={COLORS.protein} known={known('protein')} />
+            <Macro label="Glucides" value={totals.carbs} target={t.carbs} color={COLORS.carbs} known={known('carbs')} />
+            <Macro label="Lipides" value={totals.fat} target={t.fat} color={COLORS.fat} known={known('fat')} />
           </div>
           <div className="mt-4 border-t border-[color:var(--border-soft)] pt-3">
             <div className="flex items-center justify-between text-sm">
@@ -257,7 +285,7 @@ export default function TodayView({ date, setDate, goTab }: { date: string; setD
       {/* ===== Repas du jour ===== */}
       <Card title={isToday ? 'Repas du jour' : `Repas du ${date.split('-').reverse().slice(0, 2).join('/')}`}>
         {meals.length === 0 ? (
-          <Empty>Aucun repas enregistré. Ajoute-en un ci-dessous, ou logue une recette du catalogue en un clic.</Empty>
+          <Empty>{fromSync ? 'Aucun repas détaillé : les totaux ci-dessus sont importés d’Apple Santé.' : 'Aucun repas enregistré. Ajoute-en un ci-dessous, ou logue une recette du catalogue en un clic.'}</Empty>
         ) : (
           <ul className="divide-y divide-[color:var(--border-soft)]">
             {meals.map((m) => {
@@ -286,7 +314,7 @@ export default function TodayView({ date, setDate, goTab }: { date: string; setD
           className={`mt-3 rounded-2xl px-4 py-3 text-sm font-medium tabular-nums ${over ? 'border border-[#D48436]/50 bg-[#D48436]/15 text-[#8A5113] dark:text-[#F1CFA0]' : 'bg-[#1C3426]/[0.07] dark:bg-white/[0.06]'}`}
           role="status"
         >
-          {footLabel} · {signed(left.kcal)} kcal · {signed(left.protein)}P · {signed(left.carbs)}G · {signed(left.fat)}L
+          {footLabel} · {rest('kcal')} kcal · {rest('protein')}P · {rest('carbs')}G · {rest('fat')}L
         </div>
       </Card>
 

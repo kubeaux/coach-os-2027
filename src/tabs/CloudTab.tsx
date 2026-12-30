@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react'
 import { useDb } from '../lib/store'
 import { MONTHS_SHORT, addDays, diffDays, fmtLong, range, todayStr } from '../lib/dates'
-import { dailyOf, logsOn, metricDone } from '../lib/calc'
+import { dailyOf, hasNutrition, logsOn, metricDone } from '../lib/calc'
 import { Card, Empty, PageTitle, inputCls } from '../components/ui'
 
 export default function CloudTab() {
@@ -25,7 +25,7 @@ export default function CloudTab() {
         metricDone.pas(db, date) && 'objectif de pas',
         metricDone.sommeil(db, date) && 'sommeil tenu',
         (dailyOf(db, date).cardio?.length ?? 0) > 0 && 'cardio',
-        db.meals.some((m) => m.date === date) && 'repas suivis',
+        hasNutrition(db, date) && 'repas suivis',
         !!db.checkins[date] && 'check-in',
         db.quests.some((q) => q.completedDates.includes(date)) && 'quêtes',
         db.tasks.some((t) => t.done && t.doneAt === date) && 'tâches',

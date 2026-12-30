@@ -206,7 +206,9 @@ export interface SyncReport {
 export interface PlannerReport {
   found: boolean
   added: Record<string, number>
+  titles: Record<string, string[]>
   skipped: string[]
+  parity: { label: string; source: number; imported: number; present: number; ignored: number }[]
 }
 const postJson = (url: string) => req(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
 export const remindersStatus = async () => parse<RemindersStatus>(await req('/api/reminders/status'))

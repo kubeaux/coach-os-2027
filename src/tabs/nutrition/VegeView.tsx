@@ -3,7 +3,7 @@ import { Minus, Plus, Trash2 } from 'lucide-react'
 import type { VegeLog } from '../../types'
 import { useDb } from '../../lib/store'
 import { fmtShort, todayStr } from '../../lib/dates'
-import { fmt, mondayOf, uid } from '../../lib/calc'
+import { fiberOf, fmt, mondayOf, uid } from '../../lib/calc'
 import { norm } from '../../lib/csv'
 import { COMMON_PLANTS, plantProteinOf, proteinSplit, supplementsOf, vegeLogOf, vegeTargets, weekPlants } from '../../lib/vege'
 import { Bar, Btn, Card, Empty, Field, NumField, inputCls } from '../../components/ui'
@@ -16,6 +16,7 @@ export default function VegeView() {
   const today = todayStr()
   const log = vegeLogOf(db, today)
   const targets = vegeTargets(db)
+  const fiber = fiberOf(db, today)
   const plants = weekPlants(db, today)
   const split = proteinSplit(db, today)
   const known = split.plant + split.animal
@@ -62,10 +63,11 @@ export default function VegeView() {
         <div className="mt-2"><Bar value={log.vegFruitPortions ?? 0} max={targets.portionTarget} /></div>
 
         <div className="mt-4 grid grid-cols-2 items-end gap-3">
-          <Field label="Fibres du jour (g)"><NumField value={log.fiberGrams} onCommit={(v) => setLog(() => ({ fiberGrams: v === undefined ? undefined : Math.max(0, v) }))} /></Field>
-          <div className="muted pb-2 text-sm">{fmt(log.fiberGrams ?? 0, 0)} / {targets.fiberTarget} g</div>
+          <Field label="Fibres du jour (g)"><NumField value={log.fiberGrams} placeholder={fiber.imported ? String(fiber.grams).replace('.', ',') : undefined} onCommit={(v) => setLog(() => ({ fiberGrams: v === undefined ? undefined : Math.max(0, v) }))} /></Field>
+          <div className="muted pb-2 text-sm">{fmt(fiber.grams ?? 0, 0)} / {targets.fiberTarget} g</div>
         </div>
-        <div className="mt-2"><Bar value={log.fiberGrams ?? 0} max={targets.fiberTarget} tone="amber" /></div>
+        <div className="mt-2"><Bar value={fiber.grams ?? 0} max={targets.fiberTarget} tone="amber" /></div>
+        {fiber.imported && <p className="muted mt-1 text-xs"><b>Importé · Yazio / Apple Santé</b> · une saisie ici remplace la valeur importée.</p>}
 
         <div className="mt-4 grid grid-cols-3 items-end gap-2">
           <Field label="Cible portions"><NumField value={targets.portionTarget} onCommit={(v) => setTarget('portionTarget', v)} /></Field>

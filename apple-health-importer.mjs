@@ -16,7 +16,14 @@ const TYPES = {
   [`${PREFIX}BodyFatPercentage`]: 'bodyFat',
   [`${PREFIX}LeanBodyMass`]: 'leanMass',
   [`${PREFIX}ActiveEnergyBurned`]: 'energy',
+  [`${PREFIX}DietaryEnergyConsumed`]: 'dietaryKcal',
+  [`${PREFIX}DietaryProtein`]: 'proteinG',
+  [`${PREFIX}DietaryCarbohydrates`]: 'carbsG',
+  [`${PREFIX}DietaryFatTotal`]: 'fatG',
+  [`${PREFIX}DietaryFiber`]: 'fiberG',
 }
+/** Champ reçu (webhook ou export) → clé rangée dans nutritionDailySync[date]. */
+const NUTRITION = { dietaryKcal: 'kcal', proteinG: 'protein', carbsG: 'carbs', fatG: 'fat', fiberG: 'fiber' }
 const LB = 0.45359237
 const SESSION_GAP_MS = 90 * 60 * 1000
 const round = (n, d = 1) => Math.round(n * 10 ** d) / 10 ** d
@@ -271,6 +278,12 @@ export async function parseAppleHealthFile({ filePath, originalName, daysWindow 
       if (unit === 'kj') v /= 4.184
       day.energy ??= new Map()
       day.energy.set(source, (day.energy.get(source) ?? 0) + v)
+    } else if (kind in NUTRITION) {
+      if (kind === 'dietaryKcal' ? unit === 'kj' : unit === 'mg') v /= kind === 'dietaryKcal' ? 4.184 : 1000
+      day.food ??= new Map()
+      const totals = day.food.get(source) ?? {}
+      totals[kind] = (totals[kind] ?? 0) + v
+      day.food.set(source, totals)
     } else if (kind === 'hrv') {
       const start = parseStamp(a.startDate)
       day.hrv ??= { all: [0, 0], morning: [0, 0] }
@@ -293,11 +306,15 @@ export async function parseAppleHealthFile({ filePath, originalName, daysWindow 
   const parser = sax.createStream(true, { trim: true })
   let root = null
   let rootClosed = false
+  // Les aliments d'un <Correlation> sont déjà présents au premier niveau : on ne les compte pas deux fois.
+  let inCorrelation = 0
   parser.on('opentag', (node) => {
     root ??= node.name
-    if (node.name === 'Record') onRecord(node.attributes)
+    if (node.name === 'Correlation') inCorrelation++
+    else if (node.name === 'Record' && !inCorrelation) onRecord(node.attributes)
   })
   parser.on('closetag', (name) => {
+    if (name === 'Correlation') inCorrelation = Math.max(0, inCorrelation - 1)
     if (name === 'HealthData') rootClosed = true
   })
   // Un caractère non-XML venu d'une app tierce ne doit pas arrêter l'import.
@@ -345,6 +362,12 @@ export async function parseAppleHealthFile({ filePath, originalName, daysWindow 
       const [sum, n] = d.hrv.morning[1] ? d.hrv.morning : d.hrv.all
       Object.assign(day, { hrvMs: round(sum / n), hrvMetric: 'SDNN', hrvCount: n })
     }
+    if (d.food) {
+      // Une seule source par jour pour les 5 valeurs (la plus complète en kcal) : jamais de somme Yazio + Cronometer.
+      const [name, totals] = [...d.food].sort(([, a], [, b]) => (b.dietaryKcal ?? 0) - (a.dietaryKcal ?? 0) || (b.proteinG ?? 0) - (a.proteinG ?? 0))[0]
+      for (const [key, v] of Object.entries(totals)) if (v > 0) day[key] = round(v, key === 'dietaryKcal' ? 0 : 1)
+      day.nutritionSourceName = name
+    }
     if (d.restingHr) day.restingHr = Math.round(d.restingHr.value)
     if (d.weight) day.weightKg = round(d.weight.value, 2)
     if (d.bodyFat) day.bodyFatPct = round(d.bodyFat.value)
@@ -388,7 +411,7 @@ const isManual = (source) => source === undefined || source === 'saisi' || sourc
  * Clés alimentées : daily[date].{weight,sleep,steps,apple}, checkins[date].{restingHr,hrv,hrvMetric}, bodyScans[].
  */
 export function mergeAppleHealthDays(input, days, { overwriteManual = false, sourceTag = 'import_apple_health' } = {}) {
-  const db = { ...input, daily: { ...input.daily }, checkins: { ...input.checkins }, bodyScans: [...(input.bodyScans ?? [])] }
+  const db = { ...input, daily: { ...input.daily }, checkins: { ...input.checkins }, bodyScans: [...(input.bodyScans ?? [])], nutritionDailySync: { ...input.nutritionDailySync } }
   const changes = []
   const skippedManualFields = []
   let insertedDays = 0
@@ -408,7 +431,7 @@ export function mergeAppleHealthDays(input, days, { overwriteManual = false, sou
 
   for (const date of Object.keys(days).sort()) {
     const day = days[date]
-    const existed = !!(input.daily?.[date] || input.checkins?.[date])
+    const existed = !!(input.daily?.[date] || input.checkins?.[date] || input.nutritionDailySync?.[date])
     const before = changes.length
     let touched = false
 
@@ -450,6 +473,27 @@ export function mergeAppleHealthDays(input, days, { overwriteManual = false, sou
       touched = true
     }
 
+    // Totaux nutritionnels : rangés à part, les repas saisis dans CoachOS ne sont jamais touchés.
+    const food = Object.entries(NUTRITION).filter(([from]) => day[from] !== undefined)
+    if (food.length) {
+      const prev = db.nutritionDailySync[date]
+      const name = day.nutritionSourceName
+      // Un export complet venu d'une autre application remplace la journée ; un envoi partiel la complète.
+      const replace = sourceTag === 'import_apple_health' && prev?.sourceName && name && prev.sourceName !== name
+      const next = replace ? {} : { ...prev }
+      let foodTouched = false
+      for (const [from, to] of food) {
+        if (next[to] === day[from]) continue
+        changes.push({ date, field: from, from: prev?.[to] ?? null, to: day[from] })
+        next[to] = day[from]
+        foodTouched = true
+      }
+      if (foodTouched) {
+        db.nutritionDailySync[date] = { ...next, date, source: 'apple_health_nutrition', via: sourceTag, ...(name ? { sourceName: name } : {}), updatedAt: new Date().toISOString() }
+        touched = true
+      }
+    }
+
     for (const [field, value] of [['bodyFatPct', day.bodyFatPct], ['leanMassKg', day.leanMassKg]]) {
       if (value === undefined) continue
       const same = db.bodyScans.filter((s) => s.date === date)
@@ -488,6 +532,12 @@ const PAYLOAD_FIELDS = {
   bodyFatPct: [2, 70, 1],
   leanMassKg: [15, 200, 2],
   activeKcal: [0, 20000, 0],
+  // Nutrition : 0 = raccourci sans donnée, jamais enregistré.
+  dietaryKcal: [1, 15000, 0],
+  proteinG: [0.1, 800, 1],
+  carbsG: [0.1, 2000, 1],
+  fatG: [0.1, 800, 1],
+  fiberG: [0.1, 300, 1],
 }
 
 const isBlank = (v) => v === undefined || v === null || (typeof v === 'string' && v.trim() === '')
@@ -560,7 +610,8 @@ export function normalizeShortcutPayload(body) {
     let n = parsed.value
     if (n !== undefined) {
       if (/^lbs?\b|^livres?/.test(parsed.unit) && (key === 'weightKg' || key === 'leanMassKg')) n *= LB
-      if (key === 'activeKcal' && parsed.unit === 'kj') n /= 4.184
+      if ((key === 'activeKcal' || key === 'dietaryKcal') && parsed.unit === 'kj') n /= 4.184
+      if (key in NUTRITION && parsed.unit === 'mg') n /= 1000
       if (key === 'bodyFatPct' && n <= 1) n *= 100
     }
     if (n === undefined || n < min || n > max) {
@@ -580,5 +631,7 @@ export function normalizeShortcutPayload(body) {
     const received = Object.entries(body).map(([k, v]) => `${k} (${TYPE_LABEL(v)})`).join(', ') || 'rien'
     throw userError(`Aucune valeur exploitable reçue${reasons.length ? ` — ${reasons.join(' ; ')}` : ''}. Champs reçus : ${received}.`)
   }
-  return { date, day, ignored, sourceName: String(body.sourceName || 'Raccourci iOS').slice(0, 60) }
+  const sourceName = String(body.sourceName || 'Raccourci iOS').slice(0, 60)
+  if (Object.keys(NUTRITION).some((k) => day[k] !== undefined)) day.nutritionSourceName = sourceName
+  return { date, day, ignored, sourceName }
 }

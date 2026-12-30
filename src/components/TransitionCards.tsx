@@ -30,10 +30,10 @@ export function ProteinHold() {
   const p = proteinHold(db, todayStr())
   return (
     <p className="muted text-xs">
-      <b>Tenue protéines :</b>{' '}
+      <b>Verrou Athlète (protéines) :</b>{' '}
       {p.avg === null
-        ? 'non mesuré (aucun repas détaillé dans CoachOS sur les 7 jours passés).'
-        : `${fmt(p.avg, 0)} g/j sur ${fmt(p.target, 0)} g visés · ${p.days}/7 jours saisis${p.avg >= p.target * 0.9 ? '' : ' · sous la cible'}.`}
+        ? 'non mesuré (ni repas détaillé ni import Apple Santé sur les 7 jours passés).'
+        : `${fmt(p.avg, 0)} g/j sur ${fmt(p.target, 0)} g visés · ${p.days}/7 jours saisis${p.imported ? ` · ${p.imported} importé(s) Yazio / Apple Santé` : ''}${p.avg >= p.target * 0.9 ? '' : ' · sous la cible'}.`}
     </p>
   )
 }

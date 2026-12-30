@@ -9,12 +9,43 @@
   "goals2027": [],
   "vegeLogs": {},
   "supplementsCatalog": [],
-  "actingLab": { "castings": [], "scenes": [], "dossier": {}, "rounds": {} },
-  "contentPipeline": { "items": [], "balance": {} },
-  "finances": { "accounts": [], "transactions": [], "budgets": {}, "noSpendDays": {} },
+  "actingLab": {
+    "castings": [],
+    "scenes": [],
+    "dossier": {},
+    "rounds": {}
+  },
+  "contentPipeline": {
+    "items": [],
+    "balance": {}
+  },
+  "finances": {
+    "accounts": [],
+    "transactions": [],
+    "budgets": {},
+    "noSpendDays": {}
+  },
   "visionBoard": [],
   "monthlyResets": {},
   "studies": [],
-  "vegeTransition": { "targetMode": "vegetarien", "windowDays": 30, "quickMeals": {} },
-  "remindersSettings": { "enabled": false, "listName": "", "lastSyncAt": null }
+  "vegeTransition": {
+    "targetMode": "vegetarien",
+    "windowDays": 30,
+    "quickMeals": {}
+  },
+  "remindersSettings": {
+    "enabled": false,
+    "listName": "",
+    "lastSyncAt": null
+  },
+  "weekTypes": {},
+  "schedule": {
+    "nextBlockStart": "",
+    "nextBlockType": "cours"
+  },
+  "quarters": {},
+  "monthlyDrafts": {},
+  "plannerImported": [],
+  "nutritionDailySync": {},
+  "nutritionSource": {}
 }

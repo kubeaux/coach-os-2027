@@ -1,7 +1,11 @@
 // Projets & Finances : Acting Lab, Pipeline Contenu, Études / Alternance, Finances.
 import { useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
-import type { Casting, ContentItem, Finances, PieceData, Scene, Study, Transaction } from '../types'
+import type { Casting, ContentItem, Finances, Scene, Study, Transaction } from '../types'
+import Dossier from '../components/Dossier'
+import BankImport from '../components/BankImport'
+import { mondayOfDay } from '../lib/habits'
+import { classeLibreFunds } from '../lib/classeLibre'
 import { useDb } from '../lib/store'
 import { MONTHS, daysInMonth, fmtFull, todayStr } from '../lib/dates'
 import { fmt, uid } from '../lib/calc'
@@ -42,7 +46,6 @@ export function ActingView() {
   const setLab = (patch: (a: typeof lab) => Partial<typeof lab>) => update((d) => ({ ...d, actingLab: { ...d.actingLab, ...patch(d.actingLab) } }))
   const setCasting = (id: string, patch: Partial<Casting>) => setLab((a) => ({ castings: a.castings.map((c) => (c.id === id ? { ...c, ...patch } : c)) }))
   const setScene = (id: string, patch: (s: Scene) => Partial<Scene>) => setLab((a) => ({ scenes: a.scenes.map((s) => (s.id === id ? { ...s, ...patch(s), updated: today } : s)) }))
-  const setPiece = (key: string, patch: Partial<PieceData>) => setLab((a) => ({ dossier: { ...a.dossier, [key]: { ...a.dossier[key], ...patch } } }))
 
   return (
     <div className="space-y-4">
@@ -88,21 +91,7 @@ export function ActingView() {
         )}
       </Card>
 
-      {Object.keys(lab.dossier).length > 0 && (
-        <Card title="Dossier Classe Libre">
-          <ul className="space-y-2">
-            {Object.entries(lab.dossier).map(([key, p]) => (
-              <li key={key} className="grid items-center gap-2 sm:grid-cols-[7rem_2fr_1fr_1fr_auto]">
-                <span className="muted text-xs">{key}</span>
-                <Text label="Texte" value={p.text} onSave={(v) => setPiece(key, { text: v })} />
-                <Text label="Auteur" placeholder="Auteur" value={p.author} onSave={(v) => setPiece(key, { author: v })} />
-                <Text label="Partenaire" placeholder="Partenaire" value={p.partner} onSave={(v) => setPiece(key, { partner: v })} />
-                <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={p.known} onChange={(e) => setPiece(key, { known: e.target.checked })} /> su par cœur</label>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
+      <Dossier />
     </div>
   )
 }
@@ -115,10 +104,30 @@ export function ContentView() {
   const today = todayStr()
   const [title, setTitle] = useState('')
   const items = db.contentPipeline.items
+  const week = mondayOfDay(today)
+  const balance = db.contentPipeline.balance[week] ?? { create: 0, consume: 0 }
+  const bump = (key: 'create' | 'consume', n: number) =>
+    update((d) => {
+      const b = d.contentPipeline.balance[week] ?? { create: 0, consume: 0 }
+      return { ...d, contentPipeline: { ...d.contentPipeline, balance: { ...d.contentPipeline.balance, [week]: { ...b, [key]: Math.max(0, b[key] + n) } } } }
+    })
   const setItems = (fn: (l: ContentItem[]) => ContentItem[]) => update((d) => ({ ...d, contentPipeline: { ...d.contentPipeline, items: fn(d.contentPipeline.items) } }))
   return (
     <div className="space-y-4">
       <PageTitle title="Pipeline Contenu" />
+      <Card title="Créer vs Consommer, cette semaine">
+        <div className="grid gap-4 md:grid-cols-2">
+          {([['create', 'Créer', 'blue'], ['consume', 'Consommer', 'amber']] as const).map(([k, label, tone]) => (
+            <div key={k}>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <span className="text-sm">{label} <b className="font-editorial text-2xl">{fmt(balance[k] / 60, 2)} h</b></span>
+                <span className="flex gap-1"><Btn disabled={!balance[k]} onClick={() => bump(k, -15)}>−15 min</Btn><Btn onClick={() => bump(k, 15)}>+15 min</Btn></span>
+              </div>
+              <Bar value={balance[k]} max={Math.max(balance.create, balance.consume, 60)} tone={tone} />
+            </div>
+          ))}
+        </div>
+      </Card>
       <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); const t = title.trim(); if (t) setItems((l) => [...l, { id: uid(), title: t, stage: 'idee', format: '', platform: '', date: '' }]); setTitle('') }}>
         <input className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Nouvelle idée de vidéo" aria-label="Nouvelle idée" maxLength={160} />
         <Btn type="submit" variant="primary">Ajouter</Btn>
@@ -206,6 +215,7 @@ export function FinancesView() {
   const sum = (type: Transaction['type']) => tx.filter((t) => t.type === type).reduce((a, t) => a + t.amount, 0)
   const total = f.accounts.reduce((a, x) => a + x.amount, 0)
   const safe = f.accounts.filter((x) => !x.risky).reduce((a, x) => a + x.amount, 0)
+  const funds = classeLibreFunds(db)
   const [y, m] = month.split('-').map(Number)
   const days = Array.from({ length: daysInMonth(y, m - 1) }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`)
 
@@ -214,12 +224,28 @@ export function FinancesView() {
       <PageTitle title="Finances" />
       <div className="flex items-center gap-2"><span className="muted text-sm">Mois</span><input type="month" className={`${inputCls} !w-auto`} value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} aria-label="Mois" /></div>
       <div className="grid gap-4 lg:grid-cols-2">
+        <Card title="Objectif Classe Libre">
+          <div className="flex flex-wrap items-baseline gap-2">
+            <span className="font-editorial text-4xl">{euros(funds.amount)}</span>
+            <span className="muted text-sm">{funds.unknown ? 'sans risque, avant achat de la moto' : f.motoPaid ? 'disponibles sans risque' : 'disponibles, moto déduite'}{f.savingsGoal ? `, sur ${euros(f.savingsGoal)}` : ''}</span>
+          </div>
+          {funds.unknown ? (
+            <p className="mt-2 rounded-xl bg-amber-500/10 px-3 py-2 text-sm">Renseigne le budget moto pour connaître ton vrai avancement.</p>
+          ) : f.savingsGoal ? (
+            <div className="mt-2">
+              <Bar value={funds.amount} max={f.savingsGoal} tone="blue" />
+              <p className="muted mt-1 text-xs">{funds.amount >= f.savingsGoal ? 'Objectif atteint.' : `${Math.floor((funds.amount / f.savingsGoal) * 100)} % · il manque ${euros(f.savingsGoal - funds.amount)}.`}</p>
+            </div>
+          ) : null}
+          <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-sky-500" checked={!!f.motoPaid} onChange={(e) => { const motoPaid = e.target.checked; set(() => ({ motoPaid })) }} /> Moto payée</label>
+          <div className="mt-2 flex flex-wrap items-end gap-3">
+            {!f.motoPaid && <Field label="Budget moto : achat, assurance, permis (€)"><NumField value={f.motoBudget} onCommit={(v) => set(() => ({ motoBudget: v }))} /></Field>}
+            <Field label="Objectif d’épargne (€)"><NumField value={f.savingsGoal} onCommit={(v) => set(() => ({ savingsGoal: v }))} /></Field>
+          </div>
+          <p className="muted mt-2 text-xs">Les comptes à risque (PEA) ne sont pas comptés.</p>
+        </Card>
         <Card title="Épargne">
           <div className="flex items-baseline gap-2"><span className="font-editorial text-4xl">{euros(total)}</span><span className="muted text-sm">dont {euros(safe)} sans risque</span></div>
-          <div className="mt-2 flex items-end gap-2">
-            <Field label="Objectif sans risque (€)"><NumField value={f.savingsGoal} onCommit={(v) => set(() => ({ savingsGoal: v }))} /></Field>
-          </div>
-          {f.savingsGoal ? <div className="mt-2"><Bar value={safe} max={f.savingsGoal} tone="blue" /><p className="muted mt-1 text-xs">{Math.floor((safe / f.savingsGoal) * 100)} % de l’objectif</p></div> : null}
           <ul className="mt-3 space-y-2">
             {f.accounts.map((a) => (
               <li key={a.id} className="flex items-center gap-2 text-sm">
@@ -254,7 +280,7 @@ export function FinancesView() {
           </ul>
         </Card>
 
-        <Card title="Opérations">
+        <Card title="Opérations" action={<BankImport categories={categories} onImported={setMonth} />}>
           <form className="grid grid-cols-2 gap-2" onSubmit={(e) => { e.preventDefault(); if (!amount || amount <= 0 || !form.date) return; set((x) => ({ transactions: [...x.transactions, { id: uid(), ...form, amount }] })); setMonth(form.date.slice(0, 7)); setForm({ ...form, label: '' }); setAmount(undefined) }}>
             <select className={inputCls} value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value as Transaction['type'] })} aria-label="Type">{Object.entries(TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
             <select className={inputCls} value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} aria-label="Catégorie">{categories.map((c) => <option key={c}>{c}</option>)}</select>

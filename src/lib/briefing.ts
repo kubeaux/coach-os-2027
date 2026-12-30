@@ -1,7 +1,10 @@
 // « Copier mon Briefing complet pour Claude » : tout l'état en un Markdown. Appelé par SystemPanels.
+import { dayScore, isActive, isChecked, progress, streak as habitStreak, upcomingStart } from './habits'
+import { countdown, classeLibreFunds, currentRound, nextAction, roundDate } from './classeLibre'
+import { currentQuarter, quarterBadge } from './schedule'
 import type { Db } from '../types'
 import { addDays, fmtFull, range } from './dates'
-import { acwr, dailyOf, fmt, goalValue, periodMacros } from './calc'
+import { acwr, dailyOf, fiberOf, fmt, goalValue, periodMacros } from './calc'
 import { MUSCLES, MUSCLE_LABEL } from './muscles'
 import { TESTS, bodyweightAt, globalRank, muscleRanks, testStatus } from './RankEngine'
 import { FFMI_MARKS, GIRTHS, currentComposition, currentGirths, ffmi, girthTarget, maxLeanMass } from './potential'
@@ -69,10 +72,11 @@ export function buildBriefing(db: Db, today: string): string {
   L.push(macros.avg ? `- Moyenne sur ${macros.days} jour(s) : ${fmt(macros.avg.kcal, 0)} kcal, P ${fmt(macros.avg.protein, 0)}, G ${fmt(macros.avg.carbs, 0)}, L ${fmt(macros.avg.fat, 0)}` : '- Aucun repas saisi sur 7 jours.')
   L.push(`- Diversité végétale de la semaine : ${weekPlants(db, today).length}/${targets.plantTarget} (${weekPlants(db, today).join(', ') || 'aucune'})`)
   for (const d of week) {
-    if (!db.vegeLogs[d]) continue
+    const fiber = fiberOf(db, d)
+    if (!db.vegeLogs[d] && fiber.grams === undefined) continue
     const v = vegeLogOf(db, d)
     const p = proteinSplit(db, d)
-    L.push(`- ${fmtFull(d)} : ${v.vegFruitPortions ?? 0} portions, fibres ${v.fiberGrams === undefined ? '—' : `${fmt(v.fiberGrams, 0)} g`}, ${p.plant + p.animal > 0 ? `protéines végé ${fmt(p.plant, 0)} g / animales ${fmt(p.animal, 0)} g, ` : ''}compléments : ${v.supplementsTaken.map((id) => names.get(id) ?? id).join(', ') || 'aucun'}`)
+    L.push(`- ${fmtFull(d)} : ${v.vegFruitPortions ?? 0} portions, fibres ${fiber.grams === undefined ? '—' : `${fmt(fiber.grams, 0)} g${fiber.imported ? ' (importé)' : ''}`}, ${p.plant + p.animal > 0 ? `protéines végé ${fmt(p.plant, 0)} g / animales ${fmt(p.animal, 0)} g, ` : ''}compléments : ${v.supplementsTaken.map((id) => names.get(id) ?? id).join(', ') || 'aucun'}`)
   }
   L.push('')
 
@@ -82,21 +86,34 @@ export function buildBriefing(db: Db, today: string): string {
   L.push(`- Objectif : ${t.mode === 'vegan' ? 'végan' : 'végétarien'} · fenêtre ${t.size} jours`)
   L.push(t.pct === null ? '- Aucun repas noté.' : `- Transition : ${t.shown} % · rang ${t.rank} · ${t.days}/${t.size} jours renseignés (${t.meals} repas) · série ${t.streak} jour(s)`)
   if (t.pct !== null) L.push(`- Palier suivant : ${t.next.text}`)
-  L.push(`- Protéines : ${hold.avg === null ? 'non mesurées (pas de repas détaillés dans CoachOS sur 7 jours)' : `${fmt(hold.avg, 0)} g/j sur ${fmt(hold.target, 0)} g visés (${hold.days}/7 jours)`}`, '')
+  L.push(`- Protéines : ${hold.avg === null ? 'non mesurées (ni repas détaillés ni import sur 7 jours)' : `${fmt(hold.avg, 0)} g/j sur ${fmt(hold.target, 0)} g visés (${hold.days}/7 jours${hold.imported ? `, dont ${hold.imported} importés Apple Santé` : ''})`}`, '')
 
   L.push('## Quêtes et tâches (7 derniers jours)')
-  for (const q of db.quests.filter((x) => x.active)) {
-    // Les jours d'avant la création de la quête ne comptent pas comme manqués.
-    // Aujourd'hui n'est pas fini : il ne compte que s'il est déjà fait.
-    const due = week.filter((d) => d >= (q.createdAt ?? today) && (d < today || q.completedDates.includes(d)))
-    const done = due.filter((d) => q.completedDates.includes(d)).length
-    L.push(`- ${q.title} : ${done} faite(s), ${due.length - done} manquée(s)`)
+  const score = dayScore(db, today)
+  const top = [...db.tasks.filter((t) => t.top3 === today).map((t) => `${t.title}${t.done ? ' (fait)' : ''}`), ...db.quests.filter((q) => q.top3 === today).map((q) => `${q.title}${isChecked(db, q, today) ? ' (fait)' : ''}`)]
+  L.push(`- Score du jour : ${score === null ? 'non calculé' : `${score} %`} · Top 3 : ${top.join(', ') || 'non choisi'}`)
+  L.push(`- Cycle : ${quarterBadge(currentQuarter(today))}${(db.quarters[currentQuarter(today).key]?.goals ?? []).map((g) => ` · ${g.title}${g.done ? ' (atteint)' : ''}`).join('')}`)
+  const round = currentRound(db, today)
+  if (round && db.studies.some((s) => s.title.includes('Classe Libre'))) L.push(`- Classe Libre ${round.title} : ${countdown(today, roundDate(db, round.n))} · prochaine action : ${nextAction(db, round.n)}`)
+  for (const q of db.quests.filter((x) => x.status !== 'archived' && (x.freq ? true : x.active))) {
+    const upcoming = upcomingStart(q, today)
+    if (upcoming) continue
+    if (q.status === 'paused') {
+      L.push(`- ${q.title} : en pause`)
+    } else if (q.freq === 'weekly' || q.freq === 'monthly') {
+      L.push(`- ${q.title} : ${fmt(progress(db, q, today), 0)}/${q.target} ${q.freq === 'weekly' ? 'cette semaine' : 'ce mois'} · série ${habitStreak(db, q, today)}`)
+    } else {
+      // Les jours d'avant la création ne comptent pas comme manqués ; aujourd'hui seulement s'il est fait.
+      const due = week.filter((d) => isChecked(db, q, d) || (d < today && d >= (q.createdAt ?? today) && (!q.freq || isActive(q, d))))
+      const done = due.filter((d) => isChecked(db, q, d)).length
+      L.push(`- ${q.title} : ${done} faite(s), ${due.length - done} manquée(s)${q.freq ? ` · série ${habitStreak(db, q, today)}` : ''}`)
+    }
   }
   L.push(`- Tâches terminées : ${db.tasks.filter((t) => t.done && (t.doneAt ?? '') >= week[0]).map((t) => t.title).join(', ') || 'aucune'}`)
   L.push(`- Tâches en retard : ${db.tasks.filter((t) => !t.done && t.dueDate && t.dueDate < today).map((t) => `${t.title} (${fmtFull(t.dueDate!)})`).join(', ') || 'aucune'}`)
   for (const g of db.goals2027) {
     const steps = g.steps ?? []
-    L.push(`- Objectif « ${g.title} » : ${steps.length ? `${steps.filter((s) => s.done).length}/${steps.length} étapes` : `${goalValue(db, g) === null ? '—' : fmt(goalValue(db, g)!, 1)}/${fmt(g.target, 1)} ${g.unit}${g.auto === 'savings' ? ' (moto non déduite)' : ''}`}`)
+    L.push(`- Objectif « ${g.title} » : ${steps.length ? `${steps.filter((s) => s.done).length}/${steps.length} étapes` : `${goalValue(db, g) === null ? '—' : fmt(goalValue(db, g)!, 1)}/${fmt(g.target, 1)} ${g.unit}${g.auto === 'savings' && classeLibreFunds(db).unknown ? ' (budget moto inconnu)' : ''}`}`)
   }
   L.push('')
 

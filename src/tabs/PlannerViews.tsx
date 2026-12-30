@@ -3,6 +3,10 @@ import { useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, ImagePlus, Plus, Trash2, X } from 'lucide-react'
 import type { Goal2027, Polaroid } from '../types'
 import { useDb } from '../lib/store'
+import { classeLibreFunds } from '../lib/classeLibre'
+import { WEEK_TYPES, currentQuarter, hasFlorent, quarterBadge, weekType } from '../lib/schedule'
+import QuarterCard from '../components/QuarterCard'
+import type { WeekType } from '../types'
 import { deleteFile, uploadImage } from '../lib/api'
 import { MONTHS, WEEKDAYS, addDays, daysInMonth, fmtLong, todayStr, weekdayOf } from '../lib/dates'
 import { clamp, fmt, goalValue, logsOn, mondayOf, uid } from '../lib/calc'
@@ -32,7 +36,7 @@ function Goal({ goal }: { goal: Goal2027 }) {
       ) : (
         <Bar value={value ?? 0} max={target} tone="blue" />
       )}
-      {computed && <p className="muted mt-1 text-xs">{goal.auto === 'savings' ? 'Calculé : comptes sans risque (Finances). Moto non déduite.' : 'Calculé : dernière pesée.'}</p>}
+      {computed && <p className="muted mt-1 text-xs">{goal.auto === 'savings' ? classeLibreFunds(db).unknown ? 'Calculé : comptes sans risque. Budget moto à renseigner dans Finances.' : 'Calculé : comptes sans risque, moto déduite si non payée.' : 'Calculé : dernière pesée.'}</p>}
       {goal.note && <p className="muted mt-2 text-xs">{goal.note}</p>}
       {!steps.length && !goal.auto && (
         <div className="mt-2 grid grid-cols-2 gap-2">
@@ -63,6 +67,7 @@ export function GoalsView() {
   return (
     <div className="space-y-4">
       <PageTitle title="Objectifs 2027" subtitle="Découpe chaque objectif en étapes : la jauge suit." />
+      <QuarterCard />
       <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); const t = title.trim(); if (t) update((d) => ({ ...d, goals2027: [...d.goals2027, { id: uid(), title: t, current: 0, target: 1, unit: '', note: '' }] })); setTitle('') }}>
         <input className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Nouvel objectif" aria-label="Nouvel objectif" maxLength={120} />
         <Btn type="submit" variant="primary">Créer</Btn>
@@ -80,7 +85,7 @@ interface Item {
 }
 
 export function CalendarView() {
-  const { db } = useDb()
+  const { db, update } = useDb()
   const today = todayStr()
   const [mode, setMode] = useState<'semaine' | 'mois'>('semaine')
   const [anchor, setAnchor] = useState(today)
@@ -88,7 +93,9 @@ export function CalendarView() {
 
   const itemsOf = (date: string): Item[] => [
     ...db.tasks.filter((t) => (t.done ? t.doneAt === date : t.dueDate === date)).map((t) => ({ label: `${t.done ? '✓ ' : ''}${t.dueTime ? `${t.dueTime} ` : ''}${t.title}`, tone: 'bg-sky-500' })),
-    ...db.studies.filter((s) => s.due === date || s.start === date).map((s) => ({ label: s.title + (s.start === date && s.due !== date ? ' (début)' : ''), tone: 'bg-violet-500' })),
+    // Une échéance sur plusieurs jours couvre toute sa période.
+    ...db.studies.filter((s) => date >= (s.start ?? s.due) && date <= s.due).map((s) => ({ label: s.title + (s.indicative ? ' (dates indicatives)' : ''), tone: 'bg-violet-500' })),
+    ...(hasFlorent(db, date) ? [{ label: 'Cours Florent 19h30', tone: 'bg-fuchsia-500' }] : []),
     ...db.actingLab.castings.filter((c) => c.date === date).map((c) => ({ label: `Audition : ${c.project || 'sans titre'}`, tone: 'bg-rose-500' })),
     ...db.contentPipeline.items.filter((c) => c.date === date).map((c) => ({ label: `Contenu : ${c.title}`, tone: 'bg-amber-500' })),
     ...logsOn(db, date).map((l) => ({ label: `✓ Séance ${l.sessionName}`, tone: 'bg-emerald-500' })),
@@ -109,7 +116,7 @@ export function CalendarView() {
 
   return (
     <div className="space-y-4">
-      <PageTitle title="Calendrier" />
+      <PageTitle title="Calendrier" subtitle={quarterBadge(currentQuarter(today))} />
       <Card
         title={title}
         action={
@@ -120,14 +127,19 @@ export function CalendarView() {
           </div>
         }
       >
+        <div className="muted mb-2 flex flex-wrap items-center gap-3 text-xs">
+          {Object.entries(WEEK_TYPES).filter(([k]) => k !== 'aucun').map(([k, v]) => <span key={k} className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: v.color }} />{v.label}</span>)}
+        </div>
         <div className="grid grid-cols-7 gap-1">
           {WEEKDAYS.map((d) => <div key={d} className="muted text-center text-xs">{d.slice(0, 3)}</div>)}
           {days.map((d) => {
             const items = itemsOf(d)
             const out = mode === 'mois' && d.slice(0, 7) !== anchor.slice(0, 7)
+            const type = weekType(db, mondayOf(d))
             return (
               <button
-                key={d} onClick={() => setPicked(d)} aria-label={`${fmtLong(d)}, ${items.length} élément(s)`} aria-pressed={picked === d}
+                key={d} onClick={() => setPicked(d)} aria-label={`${fmtLong(d)}, ${type === 'aucun' ? '' : `semaine ${WEEK_TYPES[type].label.toLowerCase()}, `}${items.length} élément(s)`} aria-pressed={picked === d}
+                style={type === 'aucun' ? undefined : { background: `${WEEK_TYPES[type].color}22`, borderTopColor: WEEK_TYPES[type].color, borderTopWidth: 3 }}
                 className={`flex min-w-0 flex-col gap-0.5 rounded-xl border p-1.5 text-left ${mode === 'semaine' ? 'min-h-40' : 'min-h-20'} ${picked === d ? 'border-sky-500' : 'border-[color:var(--border-soft)]'} ${out ? 'opacity-40' : ''}`}
               >
                 <span className={`text-xs ${d === today ? 'font-bold text-sky-600 dark:text-sky-300' : 'muted'}`}>{Number(d.slice(8))}</span>
@@ -141,6 +153,35 @@ export function CalendarView() {
         </div>
       </Card>
       <Card title={fmtLong(picked)}>
+        <div className="mb-3 flex flex-wrap items-end gap-3">
+          <Field label="Type de cette semaine">
+            <select
+              className={inputCls} value={db.weekTypes[mondayOf(picked)] ?? ''}
+              onChange={(e) => {
+                const value = e.target.value as WeekType | ''
+                const monday = mondayOf(picked)
+                update((d) => {
+                  const weekTypes = { ...d.weekTypes }
+                  if (value) weekTypes[monday] = value
+                  else delete weekTypes[monday]
+                  return { ...d, weekTypes }
+                })
+              }}
+            >
+              <option value="">Automatique (alternance 3 / 3)</option>
+              {Object.entries(WEEK_TYPES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+            </select>
+          </Field>
+          <Field label="Alternance : lundi du prochain bloc">
+            <input type="date" className={inputCls} key={db.schedule.nextBlockStart} defaultValue={db.schedule.nextBlockStart}
+              onBlur={(e) => { const v = e.target.value; const nextBlockStart = v ? mondayOf(v) : ''; if (nextBlockStart !== db.schedule.nextBlockStart) update((d) => ({ ...d, schedule: { ...d.schedule, nextBlockStart } })) }} />
+          </Field>
+          <Field label="Ce bloc est">
+            <select className={inputCls} value={db.schedule.nextBlockType} onChange={(e) => { const nextBlockType = e.target.value as 'cours' | 'entreprise'; update((d) => ({ ...d, schedule: { ...d.schedule, nextBlockType } })) }}>
+              <option value="cours">En cours</option><option value="entreprise">En entreprise</option>
+            </select>
+          </Field>
+        </div>
         {itemsOf(picked).length === 0 ? <p className="muted text-sm">Rien ce jour-là.</p> : (
           <ul className="space-y-1">{itemsOf(picked).map((it, i) => <li key={i} className="flex items-center gap-2 text-sm"><span className={`h-2 w-2 rounded-full ${it.tone}`} />{it.label}</li>)}</ul>
         )}

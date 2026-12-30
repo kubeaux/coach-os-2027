@@ -22,6 +22,11 @@ export interface PreviewDay {
   hrvMs?: number
   weightKg?: number
   bodyFatPct?: number
+  dietaryKcal?: number
+  proteinG?: number
+  carbsG?: number
+  fatG?: number
+  fiberG?: number
 }
 
 export interface PreviewChange {

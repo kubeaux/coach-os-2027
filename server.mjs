@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { buildSeed } from './server/seed.mjs'
 import { applyStepSource, localDateStr, mergeAppleHealthDays, normalizeShortcutPayload, parseAppleHealthFile } from './apple-health-importer.mjs'
 import { createRemindersBridge } from './apple-reminders-bridge.mjs'
-import { imageCopier, mapPlanner, readPlanner } from './planner-import.mjs'
+import { mapPlanner, planImages, readPlanner } from './planner-import.mjs'
 
 const PORT = Number(process.env.PORT) || 4174
 const ROOT = path.dirname(fileURLToPath(import.meta.url))
@@ -290,6 +290,8 @@ function applyImport(days, { overwriteManual = false, sourceTag, log, backup = f
     insertedScans: report.insertedScans,
     skippedManualFields: report.skippedManualFields.length,
   }
+  // Historique nutritionnel repris d'un fichier : l'XP se met à jour sans rafale de « LEVEL UP ».
+  if (sourceTag !== 'raccourci_ios' && changes.some((c) => c.field === 'proteinG')) db.settings = { ...db.settings, quietLevelUp: true }
   db.appleHealthImports = [entry, ...db.appleHealthImports].slice(0, 50)
   writeDbAtomic(db)
   return { changes, report, entry }
@@ -449,13 +451,18 @@ setInterval(() => {
 const PLANNER_DIR = process.env.COACH_PLANNER_DIR || path.join(os.homedir(), 'dev', 'planner-2027')
 function plannerImport(write) {
   const planner = readPlanner(PLANNER_DIR)
-  if (!planner) return { found: false, added: {}, skipped: [] }
-  const { db, added, skipped } = mapPlanner(readDb(), planner, { copyImage: write ? imageCopier(PLANNER_DIR, UPLOADS_DIR) : (src) => src })
-  if (write && Object.keys(added).length) {
-    fs.copyFileSync(DB_FILE, path.join(DATA_DIR, 'coach-db.avant-planner.json'))
+  if (!planner) return { found: false, added: {}, titles: {}, skipped: [], parity: [] }
+  const current = readDb()
+  const { db, ...report } = mapPlanner(current, planner, { images: planImages(PLANNER_DIR, UPLOADS_DIR, write, current.plannerImported) })
+  if (write && JSON.stringify(db) !== JSON.stringify(current)) {
+    // Copie d'avant le premier import : un second clic ne la remplace pas.
+    const safety = path.join(DATA_DIR, 'coach-db.avant-planner.json')
+    if (!fs.existsSync(safety)) fs.copyFileSync(DB_FILE, safety)
+    // L'XP importée ajuste le niveau sans annonce « Level up ».
+    if (Object.keys(report.added).length) db.settings = { ...db.settings, quietLevelUp: true }
     writeDbAtomic(db)
   }
-  return { found: true, added, skipped }
+  return { found: true, ...report }
 }
 app.get('/api/planner/preview', (_req, res, next) => {
   try {

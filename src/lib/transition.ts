@@ -1,7 +1,7 @@
 // Transition végé 0 → 100 % : seule source des calculs (Statut, Nutrition, briefing).
 import type { Db, DietType, TransitionMode } from '../types'
 import { addDays, range } from './dates'
-import { mondayOf } from './calc'
+import { mondayOf, nutritionOf } from './calc'
 import { norm } from './csv'
 import { supplementsOf, vegeLogOf } from './vege'
 
@@ -180,13 +180,11 @@ export function weeklyCurve(db: Db, today: string, weeks = 8): { week: string; p
   })
 }
 
-/** Protéines : 7 jours complets (aujourd'hui exclu), seulement ceux avec des repas détaillés dans CoachOS. */
+/** Verrou Athlète : 7 jours complets (aujourd'hui exclu), seulement ceux dont les protéines sont connues (repas ou import). */
 export function proteinHold(db: Db, today: string) {
-  const totals = new Map<string, number>()
-  const from = addDays(today, -7)
-  for (const m of db.meals) if (m.date >= from && m.date < today) totals.set(m.date, (totals.get(m.date) ?? 0) + m.protein)
-  const values = [...totals.values()]
-  return { days: values.length, avg: values.length ? values.reduce((a, b) => a + b, 0) / values.length : null, target: db.settings.targets.protein }
+  const days = range(addDays(today, -7), addDays(today, -1)).map((d) => nutritionOf(db, d)).filter((n) => n.known.protein)
+  const values = days.map((n) => n.totals.protein)
+  return { imported: days.filter((n) => n.source === 'sync').length, days: values.length, avg: values.length ? values.reduce((a, b) => a + b, 0) / values.length : null, target: db.settings.targets.protein }
 }
 
 export const NUTRIENTS: { id: string; label: string; match: RegExp; add?: string; food: string }[] = [

@@ -7,7 +7,7 @@ import { JOINT_ZONES } from '../types'
 import { useDb } from '../lib/store'
 import { addDays, diffDays, fmtLong, todayStr, weekdayOf } from '../lib/dates'
 import {
-  acwr, blockEnd, dailyOf, dayTotals, declineFlags, fmt, nextSession, painAlerts, readiness, sessionForDate, targetRir, weekOf, weekStats,
+  acwr, blockEnd, dailyOf, declineFlags, fmt, nutritionOf, nextSession, painAlerts, readiness, sessionForDate, targetRir, weekOf, weekStats,
 } from '../lib/calc'
 import { Alert, Badge, Btn } from '../components/ui'
 import CheckinModal from '../components/CheckinModal'
@@ -45,11 +45,11 @@ function onKey(fn: () => void) {
   }
 }
 
-function FuelRing({ value, max }: { value: number; max: number }) {
+function FuelRing({ value, max }: { value: number | undefined; max: number }) {
   const r = 52
   const c = 2 * Math.PI * r
-  const pct = max > 0 ? Math.min(1, value / max) : 0
-  const over = max > 0 && value > max
+  const pct = max > 0 ? Math.min(1, (value ?? 0) / max) : 0
+  const over = max > 0 && (value ?? 0) > max
   return (
     <svg width="132" height="132" viewBox="0 0 132 132" role="img" aria-label={`${fmt(value, 0)} kcal consommées sur ${fmt(max, 0)}`} className="shrink-0">
       <circle cx="66" cy="66" r={r} fill="none" stroke="currentColor" strokeOpacity="0.1" strokeWidth="11" />
@@ -76,7 +76,10 @@ export default function TodayTab({ goLive, goTab }: { goLive: (id: string) => vo
   const d = dailyOf(db, today)
 
   const rd = readiness(db, today)
-  const totals = dayTotals(db, today)
+  const nutri = nutritionOf(db, today)
+  const totals = nutri.totals
+  // Une valeur non reçue d'Apple Santé s'affiche « — », jamais 0.
+  const got = (k: 'kcal' | 'protein' | 'carbs' | 'fat', v: number) => (nutri.source === 'sync' && !nutri.known[k] ? undefined : v)
   const pains = painAlerts(db)
   const declines = declineFlags(db)
   const ws = weekStats(db, today)
@@ -335,7 +338,7 @@ export default function TodayTab({ goLive, goTab }: { goLive: (id: string) => vo
               {charge.ratio === null && <div className="mt-1 text-xs" style={{ color: 'var(--muted)' }}>{charge.label} (4 semaines de séances nécessaires)</div>}
             </div>
             <div>
-              <div className="flex items-baseline justify-between text-sm"><dt style={{ color: 'var(--muted)' }}>Nutrition / Hydratation</dt><dd className="font-semibold tabular-nums">{fmt(totals.kcal, 0)} kcal · {fmt(d.water ?? 0, 1)} L</dd></div>
+              <div className="flex items-baseline justify-between text-sm"><dt style={{ color: 'var(--muted)' }}>Nutrition / Hydratation</dt><dd className="font-semibold tabular-nums">{fmt(got('kcal', totals.kcal), 0)} kcal · {fmt(d.water ?? 0, 1)} L</dd></div>
               <div className="mt-1.5"><MiniBar value={totals.kcal} max={t.kcal} color="#74A87F" track="rgba(255,255,255,0.14)" /></div>
             </div>
           </dl>
@@ -351,25 +354,29 @@ export default function TodayTab({ goLive, goTab }: { goLive: (id: string) => vo
         <div className="flex flex-col gap-4">
           <section className="card-paper cream p-5" aria-label="Daily Fueling">
             <div className="flex items-center justify-between">
-              <h2 className="font-editorial text-[1.35rem] leading-tight">Daily Fueling</h2>
+              <h2 className="font-editorial text-[1.35rem] leading-tight">Daily Fueling{nutri.source === 'sync' && <span className="ml-2 align-middle"><Badge>Importé · Yazio / Apple Santé</Badge></span>}</h2>
               <Btn variant="ghost" className="!px-2.5 !py-1.5" onClick={() => goTab('nutrition')}>Ajouter un repas</Btn>
             </div>
             <div className="mt-3 flex items-center gap-4">
-              <FuelRing value={totals.kcal} max={t.kcal} />
+              <FuelRing value={got('kcal', totals.kcal)} max={t.kcal} />
               <ul className="min-w-0 flex-1 space-y-3 text-sm">
-                {([['P', 'Protéines', totals.protein, t.protein], ['G', 'Glucides', totals.carbs, t.carbs], ['L', 'Lipides', totals.fat, t.fat]] as const).map(([k, name, v, target]) => (
+                {([['P', 'Protéines', 'protein'], ['G', 'Glucides', 'carbs'], ['L', 'Lipides', 'fat']] as const).map(([k, name, key]) => {
+                  const v = totals[key]
+                  const target = t[key]
+                  return (
                   <li key={k} title={name}>
-                    <div className="flex items-baseline justify-between"><span className="font-semibold">{k}</span><span className="text-xs tabular-nums" style={{ color: 'var(--muted)' }}><b className="text-[color:var(--ink)]">{fmt(v, 0)}</b> / {fmt(target, 0)} g</span></div>
+                    <div className="flex items-baseline justify-between"><span className="font-semibold">{k}</span><span className="text-xs tabular-nums" style={{ color: 'var(--muted)' }}><b className="text-[color:var(--ink)]">{fmt(got(key, v), 0)}</b> / {fmt(target, 0)} g</span></div>
                     <div className="mt-1"><MiniBar value={v} max={target} color={v > target ? '#C95B6E' : '#4E7E56'} /></div>
                   </li>
-                ))}
+                  )
+                })}
               </ul>
             </div>
             <div className="mt-4 rounded-2xl bg-[#1C3426]/[0.07] px-3.5 py-2.5 text-sm dark:bg-white/[0.06]">
               {totals.kcal > t.kcal ? (
                 <><b>Cible dépassée</b> de {fmt(totals.kcal - t.kcal, 0)} kcal.</>
               ) : (
-                <><b>Reste pour aujourd’hui :</b> {fmt(left.kcal, 0)} kcal · P {fmt(left.protein, 0)} g · G {fmt(left.carbs, 0)} g · L {fmt(left.fat, 0)} g</>
+                <><b>Reste pour aujourd’hui :</b> {fmt(got('kcal', left.kcal), 0)} kcal · P {fmt(got('protein', left.protein), 0)} g · G {fmt(got('carbs', left.carbs), 0)} g · L {fmt(got('fat', left.fat), 0)} g</>
               )}
             </div>
           </section>

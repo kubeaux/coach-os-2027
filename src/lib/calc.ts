@@ -1,4 +1,5 @@
-import type { ConditioningSlot, Db, DailyEntry, ExerciseLog, ExerciseTpl, SessionTpl, SetLog, SplitId, WorkoutLog, Goal2027 } from '../types'
+import { classeLibreFunds } from './classeLibre'
+import type { ConditioningSlot, Db, DailyEntry, ExerciseLog, ExerciseTpl, SessionTpl, SetLog, SplitId, WorkoutLog, Goal2027, NutritionSourceId } from '../types'
 import { addDays, diffDays, range, weekdayOf } from './dates'
 
 // ---------- Formats ----------
@@ -249,7 +250,9 @@ export interface Macros {
   fat: number
 }
 
-export function dayTotals(db: Db, date: string): Macros {
+export const MACRO_KEYS = ['kcal', 'protein', 'carbs', 'fat'] as const
+
+export function mealTotals(db: Db, date: string): Macros {
   const t: Macros = { kcal: 0, protein: 0, carbs: 0, fat: 0 }
   for (const m of db.meals) {
     if (m.date !== date) continue
@@ -261,18 +264,55 @@ export function dayTotals(db: Db, date: string): Macros {
   return t
 }
 
-export const hasMeals = (db: Db, date: string) => db.meals.some((m) => m.date === date)
+/**
+ * Source des totaux d'un jour : le choix fait à la main, sinon les repas détaillés, sinon l'import Apple Santé.
+ * Jamais la somme des deux. `known` = valeurs réellement connues (un champ non reçu n'est pas 0).
+ */
+export function nutritionOf(db: Db, date: string) {
+  const meals = db.meals.filter((m) => m.date === date)
+  const sync = db.nutritionDailySync[date]
+  const hasSync = !!sync && MACRO_KEYS.some((k) => sync[k] !== undefined)
+  const detailed = meals.some((m) => MACRO_KEYS.some((k) => m[k] > 0))
+  const choice = db.nutritionSource[date]
+  const source: NutritionSourceId | null =
+    choice === 'meals' && meals.length ? 'meals'
+      : choice === 'sync' && hasSync ? 'sync'
+        : detailed ? 'meals' : hasSync ? 'sync' : meals.length ? 'meals' : null
+  const totals: Macros = source === 'sync'
+    ? { kcal: sync.kcal ?? 0, protein: sync.protein ?? 0, carbs: sync.carbs ?? 0, fat: sync.fat ?? 0 }
+    : mealTotals(db, date)
+  const known = Object.fromEntries(MACRO_KEYS.map((k) => [k, source === 'meals' || (source === 'sync' && sync[k] !== undefined)])) as Record<keyof Macros, boolean>
+  return { source, totals, known, sync: hasSync ? sync : undefined, meals, both: hasSync && meals.length > 0 }
+}
 
-/** Moyenne des macros sur les jours renseignés d'une période. */
-export function periodMacros(db: Db, from: string, to: string): { days: number; avg: Macros | null } {
-  const days = range(from, to).filter((d) => hasMeals(db, d))
-  if (!days.length) return { days: 0, avg: null }
-  const sum = days.reduce((s, d) => {
-    const t = dayTotals(db, d)
-    return { kcal: s.kcal + t.kcal, protein: s.protein + t.protein, carbs: s.carbs + t.carbs, fat: s.fat + t.fat }
-  }, { kcal: 0, protein: 0, carbs: 0, fat: 0 })
-  const n = days.length
-  return { days: n, avg: { kcal: sum.kcal / n, protein: sum.protein / n, carbs: sum.carbs / n, fat: sum.fat / n } }
+export const dayTotals = (db: Db, date: string): Macros => nutritionOf(db, date).totals
+
+/** Fibres : la saisie manuelle prime, sinon la valeur importée. */
+export function fiberOf(db: Db, date: string): { grams: number | undefined; imported: boolean } {
+  const manual = db.vegeLogs[date]?.fiberGrams
+  if (manual !== undefined) return { grams: manual, imported: false }
+  const grams = db.nutritionDailySync[date]?.fiber
+  return { grams, imported: grams !== undefined }
+}
+
+/** Vrai si le jour a des totaux (repas ou import). */
+export const hasNutrition = (db: Db, date: string) => nutritionOf(db, date).source !== null
+
+/** Moyenne des jours d'une période ; chaque valeur ne compte que les jours où elle est connue (NaN si aucun). */
+export function periodMacros(db: Db, from: string, to: string): { days: number; avg: Macros | null; counts: Macros } {
+  const days = range(from, to).map((d) => nutritionOf(db, d)).filter((n) => n.source !== null)
+  const counts: Macros = { kcal: 0, protein: 0, carbs: 0, fat: 0 }
+  const sum: Macros = { ...counts }
+  for (const n of days) {
+    for (const k of MACRO_KEYS) {
+      if (!n.known[k]) continue
+      sum[k] += n.totals[k]
+      counts[k]++
+    }
+  }
+  if (!days.length) return { days: 0, avg: null, counts }
+  const avg = Object.fromEntries(MACRO_KEYS.map((k) => [k, sum[k] / counts[k]])) as unknown as Macros
+  return { days: days.length, avg, counts }
 }
 
 // ---------- Quotidien ----------
@@ -307,7 +347,7 @@ export function readiness(db: Db, date: string): { score: number | null; parts: 
   if (c?.stress !== undefined) parts.push({ label: 'Stress', score: ((5 - c.stress) / 4) * 100, detail: `${c.stress} / 5`, weight: 0.2 })
   const water = dailyOf(db, yesterday).water
   if (water !== undefined) parts.push({ label: 'Hydratation (veille)', score: clamp((water / t.water) * 100, 0, 100), detail: `${fmt(water)} L`, weight: 0.1 })
-  if (hasMeals(db, yesterday)) {
+  if (nutritionOf(db, yesterday).known.kcal) {
     const r = dayTotals(db, yesterday).kcal / t.kcal
     const dev = Math.abs(r - 1)
     parts.push({ label: 'Calories (veille)', score: clamp(dev <= 0.1 ? 100 : 100 - (dev - 0.1) * 250, 0, 100), detail: `${Math.round(r * 100)} % de la cible`, weight: 0.15 })
@@ -337,7 +377,10 @@ export function avgWeight(db: Db, from: string, to: string): number | null {
 // ---------- Indicateurs « points » ----------
 export const metricDone = {
   muscu: (db: Db, d: string) => db.logs.some((l) => l.date === d && l.exercises.some((e) => e.sets.length > 0)),
-  proteines: (db: Db, d: string) => hasMeals(db, d) && dayTotals(db, d).protein >= db.settings.targets.protein * 0.9,
+  proteines: (db: Db, d: string) => {
+    const n = nutritionOf(db, d)
+    return n.known.protein && n.totals.protein >= db.settings.targets.protein * 0.9
+  },
   pas: (db: Db, d: string) => (dailyOf(db, d).steps ?? 0) >= stepsTarget(db, d),
   sommeil: (db: Db, d: string) => (dailyOf(db, d).sleep ?? 0) >= db.settings.targets.sleep,
   cardio: (db: Db, d: string) => (dailyOf(db, d).cardio?.length ?? 0) > 0,
@@ -505,7 +548,7 @@ export const MOBILITY_ITEMS = [
 
 /** Valeur d'un objectif : calculée pour ceux repris de l'ancien planner (épargne, poids), saisie sinon. null = pas de donnée. */
 export function goalValue(db: Db, g: Goal2027): number | null {
-  if (g.auto === 'savings') return db.finances.accounts.length ? db.finances.accounts.filter((a) => !a.risky).reduce((s, a) => s + a.amount, 0) : null
+  if (g.auto === 'savings') return db.finances.accounts.length ? classeLibreFunds(db).amount : null
   if (g.auto === 'weight') {
     const last = Object.keys(db.daily).filter((d) => db.daily[d].weight !== undefined).sort().pop()
     return last ? db.daily[last].weight! : null
