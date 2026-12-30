@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import type { Casting, ContentItem, Finances, Scene, Study, Transaction } from '../types'
+import VoiceBody from '../components/VoiceBody'
 import Dossier from '../components/Dossier'
 import BankImport from '../components/BankImport'
 import { mondayOfDay } from '../lib/habits'
@@ -50,6 +51,7 @@ export function ActingView() {
   return (
     <div className="space-y-4">
       <PageTitle title="Acting Lab" />
+      <VoiceBody />
       <Card title="Auditions" action={<Btn onClick={() => setLab((a) => ({ castings: [{ id: uid(), project: '', date: today, type: 'Self-tape', status: 'preparer', note: '' }, ...a.castings] }))}><Plus size={14} /> Audition</Btn>}>
         {!lab.castings.length && <Empty>Aucune audition enregistrée.</Empty>}
         <ul className="space-y-2">

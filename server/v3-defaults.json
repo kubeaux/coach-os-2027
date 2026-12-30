@@ -85,5 +85,133 @@
     "targetWeightKg": 85,
     "lastPotentialCheckDate": null,
     "monthlySnapshots": []
+  },
+  "actingRoutine": {
+    "activeTexts": [
+      {
+        "id": "vangogh",
+        "title": "Van Gogh (cinéma, cible proche)",
+        "active": true
+      },
+      {
+        "id": "chaplin",
+        "title": "Chaplin — Le Dictateur (cible lointaine)",
+        "active": true
+      },
+      {
+        "id": "alexandrin",
+        "title": "Alexandrins (5 vers/j en S9+)",
+        "active": true
+      }
+    ],
+    "logs": {},
+    "weeklyMeasures": [],
+    "deadlines": [
+      {
+        "id": "classe-libre-1",
+        "title": "Classe Libre — 1er tour",
+        "start": "2027-01-15",
+        "end": "2027-03-04"
+      },
+      {
+        "id": "resonances",
+        "title": "Résonances",
+        "start": "2027-01-28",
+        "end": "2027-02-05"
+      },
+      {
+        "id": "alexandrins",
+        "title": "Alexandrins",
+        "start": "2027-03-31",
+        "end": "2027-04-09"
+      },
+      {
+        "id": "en-scene",
+        "title": "En scène !",
+        "start": "2027-06-07",
+        "end": "2027-06-16"
+      }
+    ],
+    "alerts": {
+      "hoarseSinceDate": null,
+      "partnerMeisnerDoneDates": [],
+      "weirdVersionWeekDates": []
+    },
+    "strawOwned": false
+  },
+  "lookAndSkincare": {
+    "profile": {
+      "faceShape": "",
+      "hairBrief": "",
+      "browBeardBrief": "",
+      "skinType": "",
+      "skinHypotheses": "",
+      "priorityOne": "",
+      "palette": {
+        "best": [],
+        "avoid": []
+      },
+      "clothingGuidelines": [],
+      "glassesFrames": "",
+      "planNow": [],
+      "plan30to90": []
+    },
+    "morningRoutine": [
+      {
+        "id": "m-clean",
+        "step": "Nettoyant doux",
+        "note": "",
+        "active": true
+      },
+      {
+        "id": "m-hydra",
+        "step": "Hydratant",
+        "note": "",
+        "active": true
+      },
+      {
+        "id": "m-spf",
+        "step": "SPF matin",
+        "note": "",
+        "active": true
+      }
+    ],
+    "eveningRoutine": [
+      {
+        "id": "e-clean",
+        "step": "Nettoyant doux",
+        "note": "",
+        "days": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "active": true
+      },
+      {
+        "id": "e-hydra",
+        "step": "Hydratant",
+        "note": "",
+        "days": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "active": true
+      }
+    ],
+    "logs": {},
+    "maintenance": {
+      "barberEveryWeeks": 3
+    },
+    "facePhotos": []
   }
 }

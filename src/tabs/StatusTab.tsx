@@ -7,6 +7,7 @@ import { todayStr } from '../lib/dates'
 import { RANK_COLOR, globalRank } from '../lib/RankEngine'
 import { ATTRIBUTES, attributeScores, dayReadiness, jarvis, levelFromXp, lifeBalance, streak, totalXp, xpEvents } from '../lib/hunter'
 import MuscleBodyMap from '../components/MuscleBodyMap'
+import { FreshBanner } from '../components/ActingCommon'
 import { PotentialStatusCard, TransitionStatusCard } from '../components/TransitionCards'
 import DayCard from '../components/DayCard'
 import { currentQuarter, quarterBadge } from '../lib/schedule'
@@ -87,6 +88,8 @@ export default function StatusTab({ goTab, goLive, openTransition }: { goTab: (t
           </div>
         </div>
       </section>
+
+      <FreshBanner />
 
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <DayCard goTab={goTab} />

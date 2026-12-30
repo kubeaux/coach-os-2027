@@ -633,6 +633,71 @@ export interface NutritionSync {
 }
 export type NutritionSourceId = 'meals' | 'sync'
 
+export type ActingFormat = 'a' | 'b' | 'c' | 'd' | 'e'
+export interface ActingLog {
+  date: string
+  format: ActingFormat
+  /** « format:exercice », ex. « c:V1 ». */
+  completedStepIds: string[]
+  /** Figé au cochage : l'XP passée ne bouge plus. */
+  validated?: boolean
+  alexandrins?: boolean
+  bodyInventory?: string
+  effortScore?: number
+  variationP4?: string
+  pleasureScore?: number
+  postSportLight?: boolean
+  notes?: string
+}
+export type VideoCriterion = 'penseeArticulation' | 'adresseFocus' | 'espaceSituation' | 'ecoute' | 'energies' | 'presence'
+export interface VoiceMeasure {
+  date: string
+  tmpSecTrials: number[]
+  tmpBestSec?: number
+  sSec?: number
+  zSec?: number
+  szRatio?: number
+  dictationErrors?: number
+  wordsPerMin?: number
+  videoScores?: Partial<Record<VideoCriterion, number>>
+  ratedByPeer?: boolean
+}
+export interface ActingDeadline { id: string; title: string; start: string; end: string }
+export interface ActingRoutine {
+  activeTexts: { id: string; title: string; active: boolean }[]
+  logs: Record<string, ActingLog>
+  weeklyMeasures: VoiceMeasure[]
+  deadlines: ActingDeadline[]
+  alerts: { hoarseSinceDate?: string | null; partnerMeisnerDoneDates: string[]; weirdVersionWeekDates: string[] }
+  strawOwned: boolean
+}
+
+export interface PlanItem { id: string; text: string; done: boolean }
+export interface LookProfile {
+  faceShape: string
+  hairBrief: string
+  browBeardBrief: string
+  skinType: string
+  skinHypotheses: string
+  priorityOne: string
+  palette: { best: string[]; avoid: string[] }
+  clothingGuidelines: string[]
+  glassesFrames: string
+  planNow: PlanItem[]
+  plan30to90: PlanItem[]
+  updatedAt?: string
+}
+export interface SkinStep { id: string; step: string; note: string; active: boolean; /** 0 = dimanche … 6 = samedi (soir seulement). */ days?: number[] }
+export interface SkinLog { date: string; morningDoneIds: string[]; eveningDoneIds: string[]; spfApplied?: boolean; morningComplete?: boolean; eveningComplete?: boolean }
+export interface LookAndSkincare {
+  profile: LookProfile
+  morningRoutine: SkinStep[]
+  eveningRoutine: SkinStep[]
+  logs: Record<string, SkinLog>
+  maintenance: { barberEveryWeeks: number; lastBarberDate?: string; lastFacePhotoDate?: string; pillowcaseLastChanged?: string }
+  facePhotos: { date: string; url: string }[]
+}
+
 export interface V3State {
   bodyPotential: BodyPotential
   nutritionDailySync: Record<string, NutritionSync>
@@ -666,6 +731,8 @@ export interface V3State {
   monthlyDrafts: Record<string, Pick<MonthlyReset, 'worked' | 'blockers' | 'priority'>>
   /** Éléments déjà repris de l'ancien planner : supprimés ici, ils ne reviennent pas. */
   plannerImported: string[]
+  actingRoutine: ActingRoutine
+  lookAndSkincare: LookAndSkincare
 }
 export type DietType = 'omni' | 'pesco' | 'vege' | 'vegan'
 export type TransitionMode = 'vegetarien' | 'vegan'
@@ -736,6 +803,7 @@ export type TabId =
   | 'muscles'
   | 'checkpoints'
   | 'projets'
+  | 'look'
   | 'rangs'
   | 'objectifs'
   | 'calendrier'

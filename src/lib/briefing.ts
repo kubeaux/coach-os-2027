@@ -11,6 +11,8 @@ import { GIRTHS, bfError, currentGirths, girthTarget, potentialState, waistAndRa
 import { ATTRIBUTES, attributeScores, dayReadiness, jarvis, levelFromXp, streak, totalXp, xpEvents } from './hunter'
 import { proteinSplit, supplementsOf, vegeLogOf, vegeTargets, weekPlants } from './vege'
 import { B12_ALERT, ESTABLISHED_WEEKS, PHASE_LABEL, adherence, gateOf, planOf, proteinHold, safetyOf, vegeWeeks } from './transition'
+import { FORMATS, WEEK_TARGET, coachAlerts, dominantFormat, doneThisWeek, freshness, lastWith, meanEffort, mechanicalSignal, nextDeadline, orlAlert, pendingPassage, validatedDays } from './actingRoutine'
+import { adherence7, maintenanceItems, profileOf } from './look'
 import { buildCheckin } from '../tabs/ReportTab'
 
 export function buildBriefing(db: Db, today: string): string {
@@ -130,6 +132,33 @@ export function buildBriefing(db: Db, today: string): string {
     L.push(`- Objectif « ${g.title} » : ${steps.length ? `${steps.filter((s) => s.done).length}/${steps.length} étapes` : `${goalValue(db, g) === null ? '—' : fmt(goalValue(db, g)!, 1)}/${fmt(g.target, 1)} ${g.unit}${g.auto === 'savings' && classeLibreFunds(db).unknown ? ' (budget moto inconnu)' : ''}`}`)
   }
   L.push('')
+
+  const ar = db.actingRoutine
+  const weekLogs = week.map((d) => ar.logs[d]).filter(Boolean)
+  const format = dominantFormat(db, today)
+  const effort = meanEffort(db, week)
+  const tmp = lastWith(db, 'tmpBestSec')
+  const sz = lastWith(db, 'szRatio')
+  const fresh = freshness(db, today)
+  const next = nextDeadline(db, today)
+  L.push('## Acting & Voix (7 jours)')
+  L.push(`- Régularité : ${validatedDays(db, today)}/7 jours (cible ${WEEK_TARGET}/7) · format dominant : ${format ? FORMATS[format].name : '—'} · effort vocal moyen : ${effort === null ? '—' : `${fmt(effort, 1)}/10`}`)
+  L.push(`- Dernier TMP : ${tmp ? `${fmt(tmp.tmpBestSec, 1)} s (${fmtFull(tmp.date)})` : '—'} · s/z : ${sz ? fmt(sz.szRatio, 2) : '—'}`)
+  L.push(`- Variations P4 : ${weekLogs.filter((l) => l.variationP4?.trim()).length}${mechanicalSignal(db) ? ' — ⚠️ signal de mécanique (3 identiques)' : ''}`)
+  L.push(`- Meisner à deux cette semaine : ${doneThisWeek(ar.alerts?.partnerMeisnerDoneDates ?? [], today) ? 'fait' : 'pas fait'} · version absurde : ${doneThisWeek(ar.alerts?.weirdVersionWeekDates ?? [], today) ? 'faite' : 'pas faite'}`)
+  L.push(`- Prochaine échéance : ${next ? `${next.title} le ${fmtFull(next.date)}` : '—'}${fresh ? ` · ⚠️ mode fraîcheur vocale J-5 (${fresh.title})` : ''}`)
+  const pending = pendingPassage(db, today)
+  if (pending) L.push(`- Classe Libre : période en cours jusqu’au ${fmtFull(pending.end)}, date de passage à renseigner`)
+  for (const a of [orlAlert(db, today), ...coachAlerts(db, today)]) if (a) L.push(`- ⚠️ ${a}`)
+  L.push('')
+
+  const skin = adherence7(db, today)
+  const care = maintenanceItems(db, today)
+  const when = (key: string) => { const i = care.find((c) => c.key === key)!; return i.due ? 'à faire' : `le ${fmtFull(i.next)}` }
+  L.push('## Skincare & Look (7 jours)')
+  L.push(`- Matin : ${skin.morning}/7 · Soir : ${skin.evening}/7 · SPF : ${skin.spf}/7`)
+  L.push(`- Priorité #1 : ${profileOf(db).priorityOne || 'non définie'}`)
+  L.push(`- Barber : ${when('lastBarberDate')} · photo visage : ${when('lastFacePhotoDate')}`, '')
 
   L.push('## Échéances Acting / Études / Contenu (60 jours)')
   const due = [

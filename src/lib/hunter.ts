@@ -57,6 +57,22 @@ export function xpEvents(db: Db, today: string): XpEvent[] {
   for (const t of db.tasks) if (t.done && t.doneAt && inRange(t.doneAt.slice(0, 10))) byPillar(t.doneAt.slice(0, 10), t.xpReward, t.pillar)
   for (const v of Object.values(db.vegeLogs)) if (inRange(v.date) && v.supplementsTaken.length) add(v.date, 2 * v.supplementsTaken.length, 'vit', 'nutrition')
   for (const c of db.checkpoints) if (inRange(c.date)) add(c.date, 100, c.testId === 'run5k' || c.testId === 'plank' ? 'end' : 'for', 'corps', true)
+  // Acting : même base pour tous les formats ; aucun bonus si l'effort vocal est haut (ne jamais pousser au forçage).
+  const actingHabits = db.quests.filter((q) => isHabit(q) && q.pillar === 'acting' && q.freq === 'daily')
+  for (const l of Object.values(db.actingRoutine.logs)) {
+    if (!inRange(l.date) || !(l.validated || l.alexandrins)) continue
+    const long = l.format === 'a' || l.format === 'e'
+    const own = (l.validated ? 20 + (long && (l.effortScore ?? 0) < 8 ? 5 : 0) : 0) + (l.alexandrins ? 5 : 0)
+    // Pas de double paie avec l'habitude « Travail d'acteur » du même jour : seul le plus élevé compte.
+    const habit = actingHabits.reduce((a, q) => a + (q.log?.[l.date] !== undefined ? habitXp(db, q, l.date) : 0), 0)
+    add(l.date, Math.max(0, own - habit), 'cha', 'acting', !!l.validated)
+  }
+  // Skincare : petit gain, au plus 6 XP par jour, sans entretenir la série à lui seul.
+  for (const l of Object.values(db.lookAndSkincare.logs)) {
+    if (!inRange(l.date)) continue
+    const gained = (l.morningComplete ? 3 : 0) + (l.eveningComplete ? 3 : 0)
+    if (gained) add(l.date, gained, 'vit', 'vie')
+  }
   for (let d = since; d <= today; d = addDays(d, 1)) {
     const day = dailyOf(db, d)
     if (metricDone.pas(db, d)) add(d, 10, 'end', 'corps')

@@ -10,7 +10,7 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "start": "node server.mjs",
-    "verif": "rolldown scripts/verif-formules.ts --platform node -f esm -o node_modules/.cache/verif.mjs && node node_modules/.cache/verif.mjs"
+    "verif": "rolldown scripts/verif-formules.ts --platform node -f esm -o node_modules/.cache/verif.mjs && node node_modules/.cache/verif.mjs && rolldown scripts/verif-v34.ts --platform node -f esm -o node_modules/.cache/verif-v34.mjs && node node_modules/.cache/verif-v34.mjs"
   },
   "dependencies": {
     "express": "^5.3.0",

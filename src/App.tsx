@@ -22,6 +22,7 @@ import BodyTab from './tabs/BodyTab'
 import NutritionTab from './tabs/NutritionTab'
 import RecoveryTab from './tabs/RecoveryTab'
 import DotsTab from './tabs/DotsTab'
+import LookView from './tabs/LookView'
 import ReportTab from './tabs/ReportTab'
 import ScienceTab from './tabs/ScienceTab'
 
@@ -37,7 +38,7 @@ const GROUPS: { label: string; views: { id: TabId; label: string }[] }[] = [
     ],
   },
   { label: 'Nutrition', views: [{ id: 'nutrition', label: 'Nutrition' }] },
-  { label: 'Projets & Finances', views: [{ id: 'projets', label: 'Acting Lab' }, { id: 'contenu', label: 'Contenu' }, { id: 'etudes', label: 'Études / Alternance' }, { id: 'finances', label: 'Finances' }] },
+  { label: 'Projets & Finances', views: [{ id: 'projets', label: 'Acting Lab' }, { id: 'look', label: 'Look & Image' }, { id: 'contenu', label: 'Contenu' }, { id: 'etudes', label: 'Études / Alternance' }, { id: 'finances', label: 'Finances' }] },
   {
     label: 'Système',
     views: [{ id: 'dots', label: 'Year in Dots' }, { id: 'nuage', label: 'Nuage d’activité' }, { id: 'report', label: 'Bilans' }, { id: 'science', label: 'Science & données' }, { id: 'rangs', label: 'Paliers de rang' }],
@@ -250,7 +251,7 @@ function Shell() {
       <main className="px-3 pt-5 pb-12 sm:px-6">
         <div className="mx-auto max-w-6xl">
           {tab === 'statut' && <StatusTab goTab={setTab} goLive={() => setTab('live')} openTransition={() => { setNutritionView('vege'); setTab('nutrition') }} />}
-          {tab === 'quetes' && <QuestsTab />}
+          {tab === 'quetes' && <QuestsTab goTab={setTab} />}
           {tab === 'muscles' && (
             <>
               <PageTitle title="Carte musculaire" subtitle="Ce que tu as réellement travaillé, et ton rang muscle par muscle" />
@@ -263,6 +264,7 @@ function Shell() {
           {tab === 'calendrier' && <CalendarView />}
           {tab === 'vision' && <VisionView />}
           {tab === 'projets' && <ActingView />}
+          {tab === 'look' && <LookView />}
           {tab === 'contenu' && <ContentView />}
           {tab === 'etudes' && <StudiesView />}
           {tab === 'finances' && <FinancesView />}

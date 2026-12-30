@@ -4,6 +4,7 @@ import type { Db } from '../types'
 import { useDb } from '../lib/store'
 import { isChecked, isHabit, isPaused, valueOn } from '../lib/habits'
 import { MONTHS_SHORT, addDays, daysInMonth, fmtLong, todayStr, weekdayOf } from '../lib/dates'
+import { FORMATS } from '../lib/actingRoutine'
 import { metricDone, activeSessions, dailyOf, fmt, hasNutrition, nutritionOf, stepsTarget } from '../lib/calc'
 
 interface Metric {
@@ -19,6 +20,7 @@ const METRICS: Metric[] = [
   { id: 'pas', label: 'Objectif de pas', sub: 'objectif du jour atteint', color: '#38bdf8' },
   { id: 'sommeil', label: 'Sommeil', sub: 'cible atteinte (7 h ou plus)', color: '#a78bfa' },
   { id: 'cardio', label: 'Cardio / Conditionnement', sub: 'au moins une séance', color: '#f472b6' },
+  { id: 'acting', label: 'Acting (voix & corps)', sub: 'un format complet ou la version courte', color: '#e879f9' },
 ]
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -42,6 +44,7 @@ const habitMetrics = (db: Db): Metric[] =>
 
 const isDoneOn = (db: Db, id: string, date: string) => {
   const quest = db.quests.find((q) => q.id === id)
+  if (id === 'acting') return !!db.actingRoutine.logs[date]?.validated
   return quest ? isChecked(db, quest, date) : metricDone[id as keyof typeof metricDone](db, date)
 }
 
@@ -56,6 +59,10 @@ function detail(db: Db, id: Metric['id'], date: string): string[] {
     return [v ? `${fmt(v, 0)} ${quest.unit === 'min' ? 'min' : 'fois'}` : 'Rien de saisi']
   }
   switch (id) {
+    case 'acting': {
+      const l = db.actingRoutine.logs[date]
+      return l?.completedStepIds.length ? [`${FORMATS[l.format].name} · ${l.completedStepIds.length} étape(s)`] : ['Aucune séance notée']
+    }
     case 'muscu': {
       const logs = db.logs.filter((l) => l.date === date && l.exercises.some((e) => e.sets.length))
       if (!logs.length) return ['Aucune séance enregistrée']
@@ -160,7 +167,7 @@ export default function DotsTab() {
         </div>
       </div>
 
-      <div className="mb-6 grid grid-cols-2 gap-2 sm:grid-cols-5">
+      <div className="mb-6 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
         {stats.map(({ m, total, cur, best }) => (
           <div key={m.id} className="rounded-2xl bg-zinc-900 p-3">
             <div className="flex items-center gap-1.5 text-xs text-zinc-400"><span className="h-2 w-2 rounded-full" style={{ background: m.color }} />{m.label}</div>

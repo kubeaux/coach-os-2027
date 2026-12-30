@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Plus, Smartphone, Star, Trash2 } from 'lucide-react'
-import type { DayPeriod, Pillar, Task } from '../types'
+import type { DayPeriod, Pillar, TabId, Task } from '../types'
 import { useDb } from '../lib/store'
 import { fmtLong, fmtShort, todayStr } from '../lib/dates'
 import { uid } from '../lib/calc'
@@ -10,6 +10,8 @@ import { SyncButton } from '../components/RemindersPanel'
 import TaskSyncBadge from '../components/TaskSyncBadge'
 import { useTaskToggle } from '../lib/taskSync'
 import HabitsPanel, { CheckBox } from '../components/HabitsPanel'
+import { ActingQuestCard } from '../components/ActingCommon'
+import SkinBlocks from '../components/SkinBlocks'
 import { top3Count } from '../lib/habits'
 import { Btn, Card, Field, PageTitle, inputCls } from '../components/ui'
 
@@ -71,7 +73,7 @@ function QuickAdd() {
   )
 }
 
-export default function QuestsTab() {
+export default function QuestsTab({ goTab }: { goTab: (t: TabId) => void }) {
   const { db, update } = useDb()
   const today = todayStr()
   // Du jour : sans date, ou échéance atteinte ; les faites un autre jour sortent. Le futur est dans le Calendrier.
@@ -93,6 +95,8 @@ export default function QuestsTab() {
     <div className="space-y-4">
       <PageTitle title="Quêtes" subtitle={`${fmtLong(today)} · ${xp} XP au total`} />
       <QuickAdd />
+
+      <ActingQuestCard onOpen={() => goTab('projets')} />
 
       <HabitsPanel />
 
@@ -131,6 +135,7 @@ export default function QuestsTab() {
             )
           })}
         </div>
+        <SkinBlocks />
         {later.length > 0 && <p className="muted mt-3 text-xs">{later.length} tâche(s) à venir, visibles dans le Calendrier. Prochaine : {later[0].title} ({fmtShort(later[0].dueDate!)}).</p>}
       </Card>
     </div>
