@@ -381,10 +381,33 @@ export interface Checkpoint {
   note?: string
 }
 /** Mesures d'ossature (potentiel naturel Casey Butt, FFMI). Absent = pas encore mesuré. */
+export type BodyFatMethod = 'photo' | 'navy' | 'dexa'
+export interface PotentialSnapshot {
+  date: string
+  weight7d: number
+  bfPct: number
+  method: BodyFatMethod
+  lmKg: number
+  ffmiNorm: number
+  rangePct: [number, number] | null
+}
+export interface BodyPotential {
+  baselineWeightKg: number
+  baselineIsProvisional: boolean
+  baselineBodyFatPct: number
+  baselineBodyFatRange: [number, number]
+  currentBodyFatPct: number
+  bodyFatMethod: BodyFatMethod
+  targetBodyFatPct: number
+  targetWeightKg: number
+  lastPotentialCheckDate: string | null
+  monthlySnapshots: PotentialSnapshot[]
+}
 export interface FrameMeasurements {
   heightCm?: number
-  wristCm?: number
-  ankleCm?: number
+  /** Jamais pré-remplis : vide tant que non mesuré. */
+  wristCm?: number | null
+  ankleCm?: number | null
   targetBodyFatPct?: number
   updatedAt?: string
 }
@@ -611,6 +634,7 @@ export interface NutritionSync {
 export type NutritionSourceId = 'meals' | 'sync'
 
 export interface V3State {
+  bodyPotential: BodyPotential
   nutritionDailySync: Record<string, NutritionSync>
   /** Choix manuel de la source d'un jour ; absent = automatique (repas détaillés d'abord). */
   nutritionSource: Record<string, NutritionSourceId>
@@ -645,11 +669,31 @@ export interface V3State {
 }
 export type DietType = 'omni' | 'pesco' | 'vege' | 'vegan'
 export type TransitionMode = 'vegetarien' | 'vegan'
+export type MainDiet = 'omni' | 'vege' | 'vegan'
+export type MealKey = 'lunch' | 'dinner'
+export interface MainMealDay {
+  date: string
+  lunch?: MainDiet
+  dinner?: MainDiet
+}
+export type SafetyKey = 'b12' | 'vitD' | 'omega3Algae' | 'iodizedSalt' | 'calciumFortified' | 'ironVitC' | 'zincTarget' | 'lactoseTestDone'
+/** Chaque case porte la date à laquelle elle a été cochée, sinon null. */
+export type NutritionSafety = Record<SafetyKey, string | null> & { bloodTestDate: string | null; legumesDailyGTarget: number }
 export interface VegeTransition {
+  /** Héritages conservés, hors calcul. */
   targetMode: TransitionMode
-  windowDays: 14 | 30
-  /** Repas notés à la main : total du jour par type. */
   quickMeals: Record<string, { date: string; omni: number; pesco: number; vege: number; vegan: number }>
+  windowDays: number
+  vegStartDate: string
+  vegCompleteDate: string
+  veganStartDate: string
+  veganCompleteDate: string
+  proteinGateG: number
+  extensionWeeks: number
+  extensions: { palier: number; weeks: number; at: string }[]
+  validatedPaliers: number
+  mainMeals: Record<string, MainMealDay>
+  nutritionSafety: NutritionSafety
 }
 
 export interface Db extends V3State {

@@ -163,7 +163,9 @@ function normalizeV3(d: Db): V3State {
     const isObject = (v: unknown) => v !== null && typeof v === 'object' && !Array.isArray(v)
     out[key] = isObject(empty) && isObject(value) ? { ...(empty as object), ...(value as object) } : (value ?? empty)
   }
-  return out as unknown as V3State
+  const state = out as unknown as V3State
+  state.vegeTransition.windowDays = 28
+  return state
 }
 
 function normalizeMenu(m: WeeklyMenu | undefined): WeeklyMenu {

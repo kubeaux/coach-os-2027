@@ -408,7 +408,7 @@ function EditMealModal({ meal, onClose, onSave }: { meal: MealEntry; onClose: ()
           <Field label="Créneau"><select className={inputCls} value={slot} onChange={(e) => setM({ ...m, slot: (e.target.value || undefined) as MealSlot | undefined })}><option value="">—</option>{SLOTS.map((s) => <option key={s} value={s}>{SLOT_LABEL[s]}</option>)}</select></Field>
           <Field label="Heure"><input type="time" className={inputCls} value={m.time ?? ''} onChange={(e) => setM({ ...m, time: e.target.value || undefined })} /></Field>
         </div>
-        <Field label="Régime" hint="Compte dans la transition végé.">
+        <Field label="Régime" hint="Compte dans la transition végé pour un déjeuner ou un dîner.">
           <select className={inputCls} value={m.dietType ?? ''} onChange={(e) => setM({ ...m, dietType: (e.target.value || undefined) as DietType | undefined })}>
             <option value="">Non renseigné</option>
             {DIETS.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}

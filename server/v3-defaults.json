@@ -3,7 +3,9 @@
   "level": 1,
   "hunterStats": {},
   "checkpoints": [],
-  "frameMeasurements": {},
+  "frameMeasurements": {
+    "heightCm": 181
+  },
   "quests": [],
   "tasks": [],
   "goals2027": [],
@@ -30,8 +32,29 @@
   "studies": [],
   "vegeTransition": {
     "targetMode": "vegetarien",
-    "windowDays": 30,
-    "quickMeals": {}
+    "windowDays": 28,
+    "quickMeals": {},
+    "vegStartDate": "2027-01-04",
+    "vegCompleteDate": "2027-03-29",
+    "veganStartDate": "2027-06-28",
+    "veganCompleteDate": "2027-09-20",
+    "proteinGateG": 135,
+    "extensionWeeks": 0,
+    "extensions": [],
+    "validatedPaliers": 0,
+    "mainMeals": {},
+    "nutritionSafety": {
+      "b12": null,
+      "vitD": null,
+      "omega3Algae": null,
+      "iodizedSalt": null,
+      "calciumFortified": null,
+      "ironVitC": null,
+      "zincTarget": null,
+      "lactoseTestDone": null,
+      "bloodTestDate": null,
+      "legumesDailyGTarget": 75
+    }
   },
   "remindersSettings": {
     "enabled": false,
@@ -47,5 +70,20 @@
   "monthlyDrafts": {},
   "plannerImported": [],
   "nutritionDailySync": {},
-  "nutritionSource": {}
+  "nutritionSource": {},
+  "bodyPotential": {
+    "baselineWeightKg": 73.5,
+    "baselineIsProvisional": true,
+    "baselineBodyFatPct": 15,
+    "baselineBodyFatRange": [
+      13,
+      18
+    ],
+    "currentBodyFatPct": 15,
+    "bodyFatMethod": "photo",
+    "targetBodyFatPct": 12,
+    "targetWeightKg": 85,
+    "lastPotentialCheckDate": null,
+    "monthlySnapshots": []
+  }
 }

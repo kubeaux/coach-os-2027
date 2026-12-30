@@ -7,10 +7,10 @@ import { addDays, fmtFull, range } from './dates'
 import { acwr, dailyOf, fiberOf, fmt, goalValue, periodMacros } from './calc'
 import { MUSCLES, MUSCLE_LABEL } from './muscles'
 import { TESTS, bodyweightAt, globalRank, muscleRanks, testStatus } from './RankEngine'
-import { FFMI_MARKS, GIRTHS, currentComposition, currentGirths, ffmi, girthTarget, maxLeanMass } from './potential'
+import { GIRTHS, bfError, currentGirths, girthTarget, potentialState, waistAndRatio, weight7d } from './potential'
 import { ATTRIBUTES, attributeScores, dayReadiness, jarvis, levelFromXp, streak, totalXp, xpEvents } from './hunter'
 import { proteinSplit, supplementsOf, vegeLogOf, vegeTargets, weekPlants } from './vege'
-import { proteinHold, transitionStats } from './transition'
+import { B12_ALERT, ESTABLISHED_WEEKS, PHASE_LABEL, adherence, gateOf, planOf, proteinHold, safetyOf, vegeWeeks } from './transition'
 import { buildCheckin } from '../tabs/ReportTab'
 
 export function buildBriefing(db: Db, today: string): string {
@@ -33,15 +33,21 @@ export function buildBriefing(db: Db, today: string): string {
 
   L.push('## Potentiel naturel (estimation statistique)')
   const f = db.frameMeasurements
-  const comp = currentComposition(db, today)
-  if (f.heightCm && f.wristCm && f.ankleCm) {
-    const max = maxLeanMass(f.heightCm, f.wristCm, f.ankleCm, f.targetBodyFatPct ?? 10)
-    L.push(`- Masse maigre : ${comp.lean ? `${fmt(comp.lean, 1)} kg` : 'non mesurée'} sur ${fmt(max, 1)} kg estimés${comp.lean ? ` (écart ${fmt(max - comp.lean, 1)} kg)` : ''}`)
-    if (comp.lean) L.push(`- FFMI ajusté : ${fmt(ffmi(comp.lean, f.heightCm), 1)} (repères ${FFMI_MARKS.map((m) => `${fmt(m.value, 1)} ${m.label.toLowerCase()}`).join(', ')})`)
+  const bp = db.bodyPotential
+  const pot = potentialState(db, today)
+  L.push(`- Plage : ${pot.range ? `entre ${pot.range[0]} et ${pot.range[1]} %` : 'non calculable'} du chemin · point central vers ${fmt(bp.targetWeightKg, 0)} kg à ${fmt(bp.targetBodyFatPct, 0)} % : ${pot.central === null ? '—' : `${fmt(pot.central, 0)} %`} (${pot.snapshot ? `relevé du ${fmtFull(pot.snapshot.date)}` : 'provisoire, aucun relevé validé'})`)
+  L.push(`- Masse maigre ${fmt(pot.lean, 1)} kg (départ ${fmt(pot.startLean, 1)}, cible ${fmt(pot.targetLean, 1)}) · ${fmt(pot.used.weight, 1)} kg à ${fmt(pot.used.bf, 1)} % (${pot.used.method}, ±${bfError(pot.used.method)} pts) · FFMI ajusté ${fmt(pot.ffmi, 1)}`)
+  L.push(`- Plafonds (masse maigre) : probable ${fmt(pot.probableLean, 1)} kg (FFMI 22), optimiste ${fmt(pot.optimisticLean, 1)} kg (FFMI 24)${pot.buttLean ? `, élite ${fmt(pot.buttLean, 1)} kg (Casey Butt, non validé par les pairs)` : ''}`)
+  L.push('- Jalon fin 2027 : 80 kg à 14–15 % · jalon 2–3 ans : 80 kg à 12 %')
+  const body = waistAndRatio(db)
+  L.push(`- Tour de taille : ${body.waist ? `${fmt(body.waist.cm, 1)} cm` : 'non mesuré'} · ratio épaules/taille : ${body.ratio ? fmt(body.ratio.value, 2) : 'non mesuré'}`)
+  const missing = [!f.wristCm && 'poignet', !f.ankleCm && 'cheville', (weight7d(db, today)?.n ?? 0) < 7 && `7 pesées à jeun sur 7 jours (${weight7d(db, today)?.n ?? 0}/7)`, bp.baselineIsProvisional && 'poids de départ à confirmer'].filter(Boolean)
+  if (missing.length) L.push(`- À compléter : ${missing.join(', ')}`)
+  if (f.wristCm && f.ankleCm) {
     const now = currentGirths(db)
-    const gaps = GIRTHS.filter((g) => now[g.id]).map((g) => `${g.label} ${fmt(now[g.id]!.cm, 1)}/${fmt(girthTarget(g, f.heightCm!, f.wristCm!, f.ankleCm!), 1)} cm`)
+    const gaps = GIRTHS.filter((g) => now[g.id]).map((g) => `${g.label} ${fmt(now[g.id]!.cm, 1)}/${fmt(girthTarget(g, pot.heightCm, f.wristCm!, f.ankleCm!), 1)} cm`)
     if (gaps.length) L.push(`- Mensurations / cibles : ${gaps.join(', ')}`)
-  } else L.push('- Non calculé : taille, poignet ou cheville manquants.')
+  }
   L.push('')
 
   const ready = dayReadiness(db, today)
@@ -80,13 +86,21 @@ export function buildBriefing(db: Db, today: string): string {
   }
   L.push('')
 
-  const t = transitionStats(db, today)
+  const vt = db.vegeTransition
+  const adh = adherence(db, today)
+  const plan = planOf(vt, today)
+  const gate = gateOf(db, today)
   const hold = proteinHold(db, today)
-  L.push('## Transition végé')
-  L.push(`- Objectif : ${t.mode === 'vegan' ? 'végan' : 'végétarien'} · fenêtre ${t.size} jours`)
-  L.push(t.pct === null ? '- Aucun repas noté.' : `- Transition : ${t.shown} % · rang ${t.rank} · ${t.days}/${t.size} jours renseignés (${t.meals} repas) · série ${t.streak} jour(s)`)
-  if (t.pct !== null) L.push(`- Palier suivant : ${t.next.text}`)
-  L.push(`- Protéines : ${hold.avg === null ? 'non mesurées (ni repas détaillés ni import sur 7 jours)' : `${fmt(hold.avg, 0)} g/j sur ${fmt(hold.target, 0)} g visés (${hold.days}/7 jours${hold.imported ? `, dont ${hold.imported} importés Apple Santé` : ''})`}`, '')
+  const safety = safetyOf(db, today)
+  const pct = (v: number | null) => (v === null ? '—' : `${v} %`)
+  L.push('## Transition végé (déjeuners et dîners, 28 jours)')
+  L.push(`- Végétarien : ${pct(adh.vegePct)} (${adh.vege}/${adh.total} repas) · Végan : ${pct(adh.veganPct)} (${adh.vegan}/${adh.total} repas)`)
+  L.push(`- Plan : ${PHASE_LABEL[plan.phase]}${plan.palier ? `, palier ${(plan.palier - 1) % 3 + 1}/3${plan.week ? `, semaine ${plan.week}/12` : ' en attente de validation'}` : ''} · cible ${plan.target}/14 · végétarien établi ${vegeWeeks(db, today)}/${ESTABLISHED_WEEKS} sem.${vt.extensionWeeks ? ` · +${vt.extensionWeeks} sem. de prolongation` : ''}`)
+  L.push(`- Verrou protéines (≥ ${hold.gate} g/j) : ${hold.avg === null ? 'non mesuré (ni repas détaillés ni import sur 7 jours)' : `${fmt(hold.avg, 0)} g/j (${hold.days}/7 jours${hold.imported ? `, dont ${hold.imported} importés` : ''}) ${hold.avg >= hold.gate ? 'tenu' : 'non tenu'}`}${gate ? ` · palier ${gate.pass ? 'à valider' : 'non validé'}` : ''}`)
+  L.push('- Sécurité nutritionnelle (hors pourcentages) :')
+  if (safety.b12Alert) L.push(`  - ⚠️ ${B12_ALERT}`)
+  L.push(`  - B12 : ${vt.nutritionSafety.b12 ? `cochée depuis le ${fmtFull(vt.nutritionSafety.b12)}` : 'non cochée'} · légumineuses ${safety.legumesTarget} g/j`)
+  L.push(`  - Bilan sanguin : ${vt.nutritionSafety.bloodTestDate ? fmtFull(vt.nutritionSafety.bloodTestDate) : 'aucun noté'}${safety.bloodAlert ? ` — à prévoir (${today <= safety.bloodBefore ? `avant le ${fmtFull(safety.bloodBefore)}, puis 3 à 6 mois après` : '3 à 6 mois après le départ végan'} : B12/holotranscobalamine, ferritine, 25-OH vitamine D)` : ''}`, '')
 
   L.push('## Quêtes et tâches (7 derniers jours)')
   const score = dayScore(db, today)

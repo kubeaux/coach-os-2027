@@ -140,6 +140,8 @@ export function migrateCoachDb(raw) {
     for (const [sub, value] of Object.entries(empty)) if (current[sub] === undefined) current[sub] = structuredClone(value)
     out[key] = current
   }
+  // La transition végé se calcule désormais sur 28 jours glissants (l'ancien réglage 14/30 est remplacé).
+  if (isPlainObj(out.vegeTransition) && out.vegeTransition.windowDays !== 28) out.vegeTransition = { ...out.vegeTransition, windowDays: 28 }
   return out
 }
 

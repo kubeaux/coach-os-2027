@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { Trash2 } from 'lucide-react'
-import type { FrameMeasurements, TabId } from '../types'
+import type { TabId } from '../types'
 import { useDb } from '../lib/store'
 import { fmtFull, todayStr } from '../lib/dates'
 import { fmt, uid } from '../lib/calc'
 import { MAX_RANK_REPS, RANK_COLOR, TESTS, bodyweightAt, rankIndex, RANKS, testOf, testStatus, thresholdsOf, type TestId } from '../lib/RankEngine'
-import { FFMI_MARKS, GIRTHS, currentGirths, ffmi, girthTarget, potentialOf } from '../lib/potential'
-import { Alert, Badge, Bar, Btn, Card, Empty, Field, NumField, PageTitle, inputCls } from '../components/ui'
+import PotentialPanel from '../components/PotentialPanel'
+import { Alert, Badge, Btn, Card, Empty, Field, NumField, PageTitle, inputCls } from '../components/ui'
 
 const DUE_TONE = { ok: 'green', 'à réévaluer': 'amber', 'en retard': 'red' } as const
 
@@ -138,82 +138,12 @@ function Tests({ goTab }: { goTab: (t: TabId) => void }) {
   )
 }
 
-function Potential({ goTab }: { goTab: (t: TabId) => void }) {
-  const { db, update } = useDb()
-  const today = todayStr()
-  const f = db.frameMeasurements
-  const set = (patch: Partial<FrameMeasurements>) => update((d) => ({ ...d, frameMeasurements: { ...d.frameMeasurements, ...patch, updatedAt: today } }))
-  const { ready, targetBf, comp, maxLean } = potentialOf(db, today)
-  const girths = currentGirths(db)
-  const current = ready && comp.lean ? ffmi(comp.lean, f.heightCm!) : null
-  const scale = (v: number) => `${Math.min(100, Math.max(0, ((v - 16) / 11) * 100))}%`
-
-  return (
-    <Card title="Potentiel physique naturel">
-      <div className="grid gap-3 sm:grid-cols-4">
-        <Field label="Taille (cm)"><NumField value={f.heightCm} onCommit={(v) => set({ heightCm: v })} /></Field>
-        <Field label="Tour de poignet (cm)" hint="Au plus fin, côté main de l’os saillant."><NumField value={f.wristCm} onCommit={(v) => set({ wristCm: v })} /></Field>
-        <Field label="Tour de cheville (cm)" hint="Au plus fin, au-dessus de l’os."><NumField value={f.ankleCm} onCommit={(v) => set({ ankleCm: v })} /></Field>
-        <Field label="Masse grasse visée (%)" hint={f.targetBodyFatPct === undefined ? 'Hypothèse par défaut : 10 %.' : 'Entre 4 et 30 %.'}>
-          <NumField value={f.targetBodyFatPct} onCommit={(v) => set({ targetBodyFatPct: v })} placeholder="10" />
-        </Field>
-      </div>
-      <p className="muted mt-2 text-xs">
-        Masse grasse actuelle : {comp.bf !== null ? `${fmt(comp.bf, 1)} % (bilan du ${fmtFull(comp.date!)})` : 'aucun bilan de composition'}.
-      </p>
-
-      {!ready || !maxLean ? (
-        <div className="mt-3"><Empty>Renseigne taille, poignet et cheville pour calculer tes repères.</Empty></div>
-      ) : (
-        <>
-          <div className="mt-4 grid gap-3 sm:grid-cols-3">
-            <div><div className="muted text-xs">Masse maigre max estimée</div><div className="font-editorial text-3xl">{fmt(maxLean, 1)} kg</div><div className="muted text-xs">soit {fmt(maxLean / (1 - targetBf / 100), 1)} kg à {fmt(targetBf, 1)} % de masse grasse</div></div>
-            <div><div className="muted text-xs">Masse maigre actuelle</div><div className="font-editorial text-3xl">{comp.lean ? `${fmt(comp.lean, 1)} kg` : '—'}</div></div>
-            <div><div className="muted text-xs">FFMI ajusté à la taille</div><div className="font-editorial text-3xl">{current ? fmt(current, 1) : '—'}</div><div className="muted text-xs">au potentiel estimé : {fmt(ffmi(maxLean, f.heightCm!), 1)}</div></div>
-          </div>
-
-          <div className="relative mt-4 mb-10 h-2.5 rounded-full bg-slate-100 dark:bg-slate-800">
-            {current !== null && <div className="h-full rounded-full bg-sky-500" style={{ width: scale(current) }} />}
-            {FFMI_MARKS.map((m) => (
-              <div key={m.value} className="absolute top-0 w-24 -translate-x-1/2 text-center" style={{ left: scale(m.value) }}>
-                <div className="mx-auto h-4 w-0.5 -translate-y-1 bg-amber-500" />
-                <div className="muted text-[11px] leading-tight">{fmt(m.value, 1)}<br />{m.label}</div>
-              </div>
-            ))}
-          </div>
-
-          <div className="mt-16 space-y-2.5">
-            {GIRTHS.map((g) => {
-              const target = girthTarget(g, f.heightCm!, f.wristCm!, f.ankleCm!)
-              const now = girths[g.id]
-              return (
-                <div key={g.id}>
-                  <div className="flex justify-between gap-2 text-sm">
-                    <span>{g.label}{!g.verified && <span className="muted text-xs"> · coefficient à vérifier</span>}</span>
-                    <span className="muted">{now ? `${fmt(now.cm, 1)} / ` : 'non mesuré · cible '}{fmt(target, 1)} cm{now ? ` · ${Math.round((now.cm / target) * 100)} %` : ''}</span>
-                  </div>
-                  <Bar value={now?.cm ?? 0} max={target} tone="blue" />
-                </div>
-              )
-            })}
-          </div>
-          <Btn variant="ghost" className="mt-2" onClick={() => goTab('body')}>Saisir mes mensurations (Photos 14j)</Btn>
-          <p className="muted mt-1 text-xs">Cibles de référence à environ 8–10 % de masse grasse : avec plus de gras, un tour plus grand ne veut pas dire plus de muscle.</p>
-        </>
-      )}
-      <Alert tone="blue" className="mt-3">
-        Estimation statistique basée sur l’ossature, sensible à 1 cm de poignet et au % de masse grasse — jamais une limite biologique absolue.
-      </Alert>
-    </Card>
-  )
-}
-
 export default function CheckpointsTab({ goTab }: { goTab: (t: TabId) => void }) {
   return (
     <div className="space-y-4">
       <PageTitle title="Rangs & Potentiel" subtitle="Force relative au poids de corps, de E à National" />
       <Tests goTab={goTab} />
-      <Potential goTab={goTab} />
+      <PotentialPanel goTab={goTab} />
     </div>
   )
 }
