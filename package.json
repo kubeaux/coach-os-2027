@@ -11,7 +11,7 @@
     "test:mcp": "rolldown src/mcp/core.ts --platform node -f esm -o mcp-dist/core.mjs && node scripts/test-mcp.mjs",
     "typecheck": "tsc --noEmit",
     "start": "node server.mjs",
-    "verif": "rolldown scripts/verif-formules.ts --platform node -f esm -o node_modules/.cache/verif.mjs && node node_modules/.cache/verif.mjs && rolldown scripts/verif-v34.ts --platform node -f esm -o node_modules/.cache/verif-v34.mjs && node node_modules/.cache/verif-v34.mjs && rolldown src/mcp/core.ts --platform node -f esm -o mcp-dist/core.mjs && node scripts/verif-lot1.mjs && node scripts/verif-lot2.mjs"
+    "verif": "rolldown scripts/verif-formules.ts --platform node -f esm -o node_modules/.cache/verif.mjs && node node_modules/.cache/verif.mjs && rolldown scripts/verif-v34.ts --platform node -f esm -o node_modules/.cache/verif-v34.mjs && node node_modules/.cache/verif-v34.mjs && rolldown src/mcp/core.ts --platform node -f esm -o mcp-dist/core.mjs && node scripts/verif-lot1.mjs && node scripts/verif-lot2.mjs && rolldown scripts/verif-lot4.ts --platform node -f esm -o node_modules/.cache/verif-lot4.mjs && node node_modules/.cache/verif-lot4.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",

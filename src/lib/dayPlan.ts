@@ -6,10 +6,11 @@ import { PILLARS, dayMode } from './hunter'
 import { checkAllSkin, skinLog, stepsFor, toggleSkin, type Moment } from './look'
 import { logOf, suggestedFormat } from './actingRoutine'
 import { logHardSets, logsOn, sessionForDate } from './calc'
+import { PAY_FIRST_ID, payFirstDone, setPayFirst } from './finances'
 
 export interface PlanEntry {
   id: string
-  kind: 'quest' | 'task' | 'training' | 'acting' | 'skin' | 'rest'
+  kind: 'quest' | 'task' | 'training' | 'acting' | 'skin' | 'rest' | 'epargne'
   title: string
   /** « HH:MM » quand il est connu, sinon le moment de la journée. */
   when: string
@@ -20,6 +21,7 @@ export interface PlanEntry {
 }
 
 export const PLAN_MAX = 5
+const PAY_FIRST_TITLE = 'Se payer en premier : virement épargne'
 const PERIOD = { matin: 'Matin', aprem: 'Après-midi', soir: 'Soir' } as const
 const MOMENTS: Record<string, Moment> = { 'skin-am': 'morning', 'skin-pm': 'evening' }
 const isTime = (s?: string) => !!s && /^\d{2}:\d{2}$/.test(s)
@@ -58,8 +60,12 @@ export function dayPlan(db: Db, today: string, { finances = true }: { finances?:
 
   const top = [...quests, ...tasks].filter((x) => x.top).map((x) => x.e)
   const others = [...tasks, ...quests].filter((x) => !x.top).map((x) => x.e)
+  // Le 1er du mois, « se payer en premier » ne peut pas être évincé par la limite.
+  const pay = allowed('finances') && today.endsWith('-01') && db.finances.payFirst?.amount
+    ? [entry({ id: PAY_FIRST_ID, kind: 'epargne', title: PAY_FIRST_TITLE, when: 'Matin', xp: 10, pillar: 'finances', done: payFirstDone(db.finances, today) })]
+    : []
   // En rouge le repos passe devant ; sinon le Top 3 choisi passe devant.
-  const picked = [...(red ? [...fixed, ...top] : [...top, ...fixed]), ...others].slice(0, PLAN_MAX)
+  const picked = [...pay, ...(red ? [...fixed, ...top] : [...top, ...fixed]), ...others].slice(0, PLAN_MAX)
   // Sous 3 entrées, la skincare complète le plan.
   for (const id of ['skin-am', 'skin-pm']) {
     if (picked.length >= 3 || !stepsFor(db, MOMENTS[id], today).length) continue
@@ -75,11 +81,13 @@ const skinTitle = (id: string) => (id === 'skin-am' ? 'Skincare du matin' : 'Ski
 export function reminderItems(db: Db, today: string): { id: string; title: string; time: string; done: boolean }[] {
   const quests = dayPlan(db, today).filter((e) => e.kind === 'quest').map((e) => ({ id: e.id, title: e.title, time: isTime(e.when) ? e.when : '', done: e.done }))
   const skin = ['skin-am', 'skin-pm'].filter((id) => stepsFor(db, MOMENTS[id], today).length).map((id) => ({ id, title: skinTitle(id), time: '', done: !!reminderState(db, today, id) }))
-  return [...quests, ...skin]
+  const pay = dayPlan(db, today).filter((e) => e.kind === 'epargne').map((e) => ({ id: e.id, title: e.title, time: '', done: e.done }))
+  return [...pay, ...quests, ...skin]
 }
 
 /** Coché ou non ; null = identifiant inconnu (quête supprimée). */
 export function reminderState(db: Db, date: string, id: string): boolean | null {
+  if (id === PAY_FIRST_ID) return db.finances.payFirst?.amount ? payFirstDone(db.finances, date) : null
   if (MOMENTS[id]) return !!(MOMENTS[id] === 'morning' ? skinLog(db, date).morningComplete : skinLog(db, date).eveningComplete)
   const q = db.quests.find((x) => x.id === id)
   return q ? isChecked(db, q, date) : null
@@ -89,6 +97,7 @@ export function reminderState(db: Db, date: string, id: string): boolean | null 
 export function applyReminderCheck(db: Db, date: string, id: string, done: boolean): Db {
   const state = reminderState(db, date, id)
   if (state === null || state === done) return db
+  if (id === PAY_FIRST_ID) return setPayFirst(db, date, done)
   const moment = MOMENTS[id]
   if (moment) {
     if (done) return checkAllSkin(db, date, moment)

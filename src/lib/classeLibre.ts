@@ -1,4 +1,5 @@
 // Dossier Classe Libre : pièces exigées à chaque tour, dates, prochaine action, fonds disponibles.
+import { isRisky } from './finances'
 import type { Db, PieceData } from '../types'
 import { diffDays } from './dates'
 
@@ -78,7 +79,7 @@ export function nextAction(db: Db, round: number): string {
 /** Argent disponible pour la Classe Libre : comptes sans risque, moto non payée retirée. */
 export function classeLibreFunds(db: Db): { amount: number; unknown: boolean } {
   const { accounts, motoPaid, motoBudget } = db.finances
-  const safe = accounts.filter((a) => !a.risky).reduce((s, a) => s + a.amount, 0)
+  const safe = accounts.filter((a) => !isRisky(db.finances, a) && a.kind !== 'courant').reduce((s, a) => s + a.amount, 0)
   const unknown = !motoPaid && motoBudget === undefined
   return { amount: motoPaid || unknown ? safe : Math.max(0, safe - motoBudget!), unknown }
 }

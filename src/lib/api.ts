@@ -167,6 +167,7 @@ function normalizeV3(d: Db): V3State {
   state.vegeTransition.windowDays = 28
   const settings = state.wardrobe.settings as Partial<V3State['wardrobe']['settings']> | undefined
   state.wardrobe.settings = { ...v3Defaults.wardrobe.settings, ...settings, horairesTrajets: { ...v3Defaults.wardrobe.settings.horairesTrajets, ...settings?.horairesTrajets } }
+  state.finances.payFirst = { ...v3Defaults.finances.payFirst, ...state.finances.payFirst }
   return state
 }
 

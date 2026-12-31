@@ -90,6 +90,8 @@ export function migrateCoachDb(raw) {
       settings: { ...structuredClone(base), ...current, horairesTrajets: { ...base.horairesTrajets, ...current.horairesTrajets } },
     }
   }
+  // Se payer en premier : objet imbriqué complété sans écraser.
+  if (isPlainObj(out.finances?.payFirst)) out.finances = { ...out.finances, payFirst: { ...structuredClone(V3_DEFAULTS.finances.payFirst), ...out.finances.payFirst } }
   // La transition végé se calcule désormais sur 28 jours glissants (l'ancien réglage 14/30 est remplacé).
   if (isPlainObj(out.vegeTransition) && out.vegeTransition.windowDays !== 28) out.vegeTransition = { ...out.vegeTransition, windowDays: 28 }
   return out

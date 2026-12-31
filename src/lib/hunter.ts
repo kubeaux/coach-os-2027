@@ -73,6 +73,7 @@ export function xpEvents(db: Db, today: string): XpEvent[] {
     const gained = (l.morningComplete ? 3 : 0) + (l.eveningComplete ? 3 : 0)
     if (gained) add(l.date, gained, 'vit', 'vie')
   }
+  for (const d of Object.values(db.finances.payFirst?.done ?? {})) if (inRange(d)) add(d, 10, 'ric', 'finances', true)
   for (let d = since; d <= today; d = addDays(d, 1)) {
     const day = dailyOf(db, d)
     if (metricDone.pas(db, d)) add(d, 10, 'end', 'corps')

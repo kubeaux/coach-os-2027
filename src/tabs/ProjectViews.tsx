@@ -2,6 +2,8 @@
 import { useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import type { Casting, ContentItem, Finances, Scene, Study, Transaction } from '../types'
+import { CashFlowView, IncomeView, WealthView } from '../components/FinancesPanels'
+import { ALL_CATEGORIES, accountValue, cashFlow, flowOf, isRisky, positionsOf, recategorize } from '../lib/finances'
 import VoiceBody from '../components/VoiceBody'
 import Dossier from '../components/Dossier'
 import BankImport from '../components/BankImport'
@@ -202,7 +204,25 @@ const CATEGORIES = ['Loyer', 'Alimentation', 'Transport', 'Frais pro / cours / t
 const TYPES: Record<Transaction['type'], string> = { depense: 'Dépense', revenu: 'Revenu', epargne: 'Épargne' }
 const euros = (n: number) => `${fmt(n, 2)} €`
 
+const VIEWS = [['suivi', 'Suivi'], ['cashflow', 'Cash-flow'], ['patrimoine', 'Patrimoine'], ['revenus', 'Revenus']] as const
+
 export function FinancesView() {
+  const [view, setView] = useState<(typeof VIEWS)[number][0]>('suivi')
+  return (
+    <div className="space-y-4">
+      <PageTitle title="Finances" />
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Vue des finances">
+        {VIEWS.map(([id, label]) => <Btn key={id} variant={view === id ? 'primary' : undefined} aria-pressed={view === id} onClick={() => setView(id)}>{label}</Btn>)}
+      </div>
+      {view === 'suivi' && <Tracking />}
+      {view === 'cashflow' && <CashFlowView />}
+      {view === 'patrimoine' && <WealthView />}
+      {view === 'revenus' && <IncomeView />}
+    </div>
+  )
+}
+
+function Tracking() {
   const { db, update } = useDb()
   const today = todayStr()
   const f = db.finances
@@ -212,20 +232,23 @@ export function FinancesView() {
   const [account, setAccount] = useState('')
   const set = (patch: (x: Finances) => Partial<Finances>) => update((d) => ({ ...d, finances: { ...d.finances, ...patch(d.finances) } }))
 
-  const categories = [...new Set([...CATEGORIES, ...Object.keys(f.budgets)])]
+  const used = f.transactions.map((t) => t.category)
+  const categories = [...new Set([...CATEGORIES, ...ALL_CATEGORIES, ...Object.keys(f.budgets), ...used])]
   const tx = f.transactions.filter((t) => t.date.startsWith(month)).sort((a, b) => b.date.localeCompare(a.date))
-  const sum = (type: Transaction['type']) => tx.filter((t) => t.type === type).reduce((a, t) => a + t.amount, 0)
-  const total = f.accounts.reduce((a, x) => a + x.amount, 0)
-  const safe = f.accounts.filter((x) => !x.risky).reduce((a, x) => a + x.amount, 0)
+  const flow = cashFlow(f, month)
+  const spentOn = (c: string) => tx.filter((t) => t.category === c).map(flowOf).filter((x) => x.flow === 'fixe' || x.flow === 'variable').reduce((a, x) => a + x.value, 0)
+  const budgetRows = categories.filter((c) => f.budgets[c] !== undefined || CATEGORIES.includes(c) || spentOn(c))
+  const savings = f.accounts.filter((x) => x.kind !== 'courant')
+  const total = savings.reduce((a, x) => a + accountValue(f, x), 0)
+  const safe = savings.filter((x) => !isRisky(f, x)).reduce((a, x) => a + accountValue(f, x), 0)
   const funds = classeLibreFunds(db)
   const [y, m] = month.split('-').map(Number)
   const days = Array.from({ length: daysInMonth(y, m - 1) }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`)
 
   return (
     <div className="space-y-4">
-      <PageTitle title="Finances" />
       <div className="flex items-center gap-2"><span className="muted text-sm">Mois</span><input type="month" className={`${inputCls} !w-auto`} value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} aria-label="Mois" /></div>
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
         <Card title="Objectif Classe Libre">
           <div className="flex flex-wrap items-baseline gap-2">
             <span className="font-editorial text-4xl">{euros(funds.amount)}</span>
@@ -249,11 +272,11 @@ export function FinancesView() {
         <Card title="Épargne">
           <div className="flex items-baseline gap-2"><span className="font-editorial text-4xl">{euros(total)}</span><span className="muted text-sm">dont {euros(safe)} sans risque</span></div>
           <ul className="mt-3 space-y-2">
-            {f.accounts.map((a) => (
+            {savings.map((a) => (
               <li key={a.id} className="flex items-center gap-2 text-sm">
-                <span className="flex-1">{a.name}{a.risky && <span className="muted text-xs"> · à risque</span>}</span>
-                <div className="w-32"><NumField value={a.amount} onCommit={(v) => set((x) => ({ accounts: x.accounts.map((c) => (c.id === a.id ? { ...c, amount: v ?? 0 } : c)) }))} /></div>
-                <Del label="Supprimer le compte" onClick={() => set((x) => ({ accounts: x.accounts.filter((c) => c.id !== a.id) }))} />
+                <span className="flex-1">{a.name}{isRisky(f, a) && <span className="muted text-xs"> · à risque</span>}</span>
+                {positionsOf(f, a.id).length ? <span className="w-32 text-right tabular-nums">{euros(accountValue(f, a))}</span> : <div className="w-32"><NumField value={a.amount} onCommit={(v) => set((x) => ({ accounts: x.accounts.map((c) => (c.id === a.id ? { ...c, amount: v ?? 0 } : c)) }))} /></div>}
+                <Del label="Supprimer le compte" onClick={() => set((x) => ({ accounts: x.accounts.filter((c) => c.id !== a.id), positions: (x.positions ?? []).filter((l) => l.accountId !== a.id) }))} />
               </li>
             ))}
           </ul>
@@ -264,10 +287,10 @@ export function FinancesView() {
         </Card>
 
         <Card title={`Budget · ${MONTHS[m - 1]}`}>
-          <p className="muted mb-2 text-sm">Revenus {euros(sum('revenu'))} · Dépenses {euros(sum('depense'))} · Mis de côté {euros(sum('epargne'))}</p>
+          <p className="muted mb-2 text-sm">Revenus {euros(flow.actif + flow.annexe)} · Dépenses {euros(flow.fixe + flow.variable)} · Mis de côté {euros(flow.epargne)}</p>
           <ul className="space-y-2">
-            {categories.map((c) => {
-              const spent = tx.filter((t) => t.type === 'depense' && t.category === c).reduce((a, t) => a + t.amount, 0)
+            {budgetRows.map((c) => {
+              const spent = spentOn(c)
               const budget = f.budgets[c]
               return (
                 <li key={c}>
@@ -283,7 +306,7 @@ export function FinancesView() {
         </Card>
 
         <Card title="Opérations" action={<BankImport categories={categories} onImported={setMonth} />}>
-          <form className="grid grid-cols-2 gap-2" onSubmit={(e) => { e.preventDefault(); if (!amount || amount <= 0 || !form.date) return; set((x) => ({ transactions: [...x.transactions, { id: uid(), ...form, amount }] })); setMonth(form.date.slice(0, 7)); setForm({ ...form, label: '' }); setAmount(undefined) }}>
+          <form className="grid grid-cols-2 gap-2" onSubmit={(e) => { e.preventDefault(); if (!amount || amount <= 0 || !form.date) return; set((x) => ({ transactions: [...x.transactions, { id: uid(), ...form, amount, manual: true }] })); setMonth(form.date.slice(0, 7)); setForm({ ...form, label: '' }); setAmount(undefined) }}>
             <select className={inputCls} value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value as Transaction['type'] })} aria-label="Type">{Object.entries(TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
             <select className={inputCls} value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} aria-label="Catégorie">{categories.map((c) => <option key={c}>{c}</option>)}</select>
             <input className={inputCls} value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} placeholder="Libellé" aria-label="Libellé" maxLength={80} />
@@ -295,8 +318,9 @@ export function FinancesView() {
           <ul className="mt-3 divide-y divide-[color:var(--border-soft)]">
             {tx.map((t) => (
               <li key={t.id} className="flex items-center gap-2 py-1.5 text-sm">
-                <span className="min-w-0 flex-1 truncate">{t.label || t.category}<span className="muted text-xs"> · {TYPES[t.type]} · {fmtFull(t.date)}</span></span>
-                <b>{t.type === 'depense' ? '−' : '+'}{euros(t.amount)}</b>
+                <span className="min-w-0 flex-1 truncate">{t.label || t.category}<span className="muted text-xs"> · {flowOf(t).flow === 'interne' ? 'Virement interne' : TYPES[t.type]} · {fmtFull(t.date)}</span></span>
+                <b className="whitespace-nowrap">{t.type === 'depense' || t.credit === false ? '−' : '+'}{euros(t.amount)}</b>
+                <select className={`${inputCls} !w-28 !py-1 text-xs`} aria-label={`Catégorie de ${t.label || t.category}`} value={t.category} onChange={(e) => { const category = e.target.value; set((x) => ({ transactions: x.transactions.map((c) => (c.id === t.id ? recategorize(c, category) : c)) })) }}>{categories.map((c) => <option key={c}>{c}</option>)}</select>
                 <Del label="Supprimer l’opération" onClick={() => set((x) => ({ transactions: x.transactions.filter((c) => c.id !== t.id) }))} />
               </li>
             ))}

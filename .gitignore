@@ -17,3 +17,8 @@ exports/*
 # Sauvegardes contenant des données de santé et le jeton webhook
 backup-v2-data/
 backup-v2-1-data/
+# Relevés et exports bancaires
+*.ofx
+*.qif
+*.xls
+*.xlsx

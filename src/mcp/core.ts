@@ -1,4 +1,5 @@
-// Ce que le serveur MCP peut lire et modifier. Lecture : liste blanche de champs (jamais de finances ni de jetons).
+// Ce que le serveur MCP peut lire et modifier. Lecture : liste blanche de champs (jamais de jetons ; les finances
+// ne sortent que par `finances`, en totaux).
 // Regroupé par rolldown dans mcp-dist/core.mjs ; réutilise les mêmes calculs que l'application.
 import type { Db, MainDiet, MealKey, Pillar, Task } from '../types'
 import { normalizeDb } from '../lib/api'
@@ -10,6 +11,7 @@ import { TESTS, globalRank, muscleRanks, testStatus } from '../lib/RankEngine'
 import { potentialState, weight7d } from '../lib/potential'
 import { dayMode, dayReadiness, streak, xpEvents } from '../lib/hunter'
 import { dayPlan } from '../lib/dayPlan'
+import { financesSummary } from '../lib/finances'
 import { wardrobeSummary } from '../lib/wardrobe'
 import { adherence, gateOf, planOf, proteinHold, safetyOf, setMainMeal } from '../lib/transition'
 import { currentQuarter, quarterBadge } from '../lib/schedule'
@@ -41,6 +43,9 @@ const avg = (v: (number | null)[]) => {
   return k.length ? n(k.reduce((a, b) => a + b, 0) / k.length) : null
 }
 const open = <T extends { pillar: Pillar }>(list: T[]) => list.filter((x) => x.pillar !== 'finances')
+
+/** Totaux construits champ par champ : aucun nom, libellé ou numéro. Pas de `redact`, qui masquerait la note fixe. */
+export const finances = (db: Db, now: string) => financesSummary(db, now)
 
 export const briefing = (db: Db, now: string) => redact(buildBriefing(db, now, { finances: false }))
 

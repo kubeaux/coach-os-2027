@@ -1,4 +1,5 @@
 // « Copier mon Briefing complet pour Claude » : tout l'état en un Markdown. Appelé par SystemPanels.
+import { accountValue, cashFlow, isRisky } from './finances'
 import { dayScore, isActive, isChecked, progress, streak as habitStreak, upcomingStart } from './habits'
 import { countdown, classeLibreFunds, currentRound, nextAction, roundDate } from './classeLibre'
 import { currentQuarter, quarterBadge } from './schedule'
@@ -183,12 +184,12 @@ export function buildBriefing(db: Db, today: string, { finances = true }: { fina
 
   if (finances) {
     const fin = db.finances
-    const month = fin.transactions.filter((t) => t.date.startsWith(today.slice(0, 7)))
-    const sum = (type: string) => month.filter((t) => t.type === type).reduce((a, t) => a + t.amount, 0)
-    const safe = fin.accounts.filter((a) => !a.risky).reduce((a, x) => a + x.amount, 0)
+    const month = cashFlow(fin, today.slice(0, 7))
+    const savings = fin.accounts.filter((a) => a.kind !== 'courant')
+    const sum = (list: typeof savings) => list.reduce((a, x) => a + accountValue(fin, x), 0)
     L.push('## Finances')
-    L.push(`- Épargne : ${fmt(fin.accounts.reduce((a, x) => a + x.amount, 0), 0)} € dont ${fmt(safe, 0)} € sans risque${fin.savingsGoal ? ` (objectif ${fmt(fin.savingsGoal, 0)} €)` : ''}`)
-    L.push(`- Ce mois : revenus ${fmt(sum('revenu'), 0)} €, dépenses ${fmt(sum('depense'), 0)} €, mis de côté ${fmt(sum('epargne'), 0)} €`)
+    L.push(`- Épargne : ${fmt(sum(savings), 0)} € dont ${fmt(sum(savings.filter((a) => !isRisky(fin, a))), 0)} € sans risque${fin.savingsGoal ? ` (objectif ${fmt(fin.savingsGoal, 0)} €)` : ''}`)
+    L.push(`- Ce mois : revenus ${fmt(month.actif + month.annexe, 0)} €, dépenses ${fmt(month.fixe + month.variable, 0)} €, mis de côté ${fmt(month.epargne, 0)} €`)
     L.push(`- Jours sans dépense inutile ce mois : ${Object.keys(fin.noSpendDays).filter((d) => d.startsWith(today.slice(0, 7))).length}`, '')
 
   }

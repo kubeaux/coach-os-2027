@@ -567,6 +567,14 @@ export interface Account {
   name: string
   amount: number
   risky: boolean
+  /** Absent = épargne. Un compte courant n'est jamais compté comme épargne. */
+  kind?: 'courant' | 'invest'
+  envelope?: string
+  /** Versements cumulés et plafond de versement (PEA). */
+  deposits?: number
+  cap?: number
+  /** Espèces non investies quand des lignes sont suivies. */
+  cash?: number
 }
 export interface Transaction {
   id: string
@@ -575,6 +583,49 @@ export interface Transaction {
   category: string
   label: string
   amount: number
+  account?: string
+  /** true = entrée d'argent. Absent = déduit du type. */
+  credit?: boolean
+  /** Virement entre ses propres comptes. */
+  interne?: boolean
+  manual?: boolean
+}
+export interface Position {
+  id: string
+  accountId: string
+  name: string
+  classe: 'ETF' | 'Action' | 'Autre'
+  quantity: number
+  pru: number
+  price: number
+  priceDate: string
+}
+export interface BankRule {
+  id: string
+  motif: string
+  category: string
+  sens?: 'debit' | 'credit'
+}
+export interface BankProfile {
+  id: string
+  label: string
+  header: boolean
+  date: string
+  libelle: string
+  montant: string
+  debit: string
+  credit: string
+  frais: string
+  solde: string
+  etat: string
+  devise: string
+}
+export interface IncomeEntry {
+  id: string
+  date: string
+  lever: 'mission' | 'contenu' | 'vinted' | 'autre'
+  revenue: number
+  hours: number
 }
 export interface Finances {
   accounts: Account[]
@@ -584,6 +635,15 @@ export interface Finances {
   savingsGoal?: number
   motoPaid?: boolean
   motoBudget?: number
+  positions?: Position[]
+  liabilities?: { id: string; name: string; remaining: number }[]
+  incomeLog?: IncomeEntry[]
+  netWorth?: Record<string, { actifs: number; passifs: number }>
+  resale?: Record<string, number>
+  payFirst?: { amount: number | null; done: Record<string, string> }
+  /** Règles et profils d'import : absents tant qu'ils ne sont pas modifiés. */
+  rules?: BankRule[]
+  profiles?: Record<string, Partial<BankProfile>>
 }
 export interface Polaroid {
   id: string

@@ -10,7 +10,7 @@ import { ROOT, loadCore, readDb, todayOf, writeDb } from './mcp/io.mjs'
 console.log = console.info = console.debug = console.warn = (...args) => console.error(...args)
 
 const core = await loadCore()
-const server = new McpServer({ name: 'coachos', version: '3.6.0' })
+const server = new McpServer({ name: 'coachos', version: '3.7.0' })
 const text = (value) => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 1) }] })
 // Une ligne stderr par appel (outil, durée, taille) : jamais de contenu personnel.
 const safely = (name, fn) => async (args) => {
@@ -43,6 +43,7 @@ read('coachos_get_training', 'Séances récentes (charges, répétitions, RIR) e
 read('coachos_get_acting', 'Semaine interne et échéances, régularité, effort vocal, TMP et s/z, variations P4, alertes voix.', 28, core.actingReport)
 read('coachos_get_look_skincare', 'Priorité #1, routines matin/soir avec leurs jours, adhérence, entretiens dus.', 14, core.look)
 read('coachos_get_quests', 'Quêtes et tâches du jour, série en cours et historique récent.', 7, core.quests)
+read('coachos_get_finances', 'Revue hebdo : cash-flow 3 mois, patrimoine net, fuites et leviers de revenus. Totaux seulement, sans compte ni libellé.', 0, core.finances)
 
 if (process.env.COACHOS_MCP_WRITE === '1') {
   const refreshBriefing = () =>

@@ -59,7 +59,13 @@
     "accounts": [],
     "transactions": [],
     "budgets": {},
-    "noSpendDays": {}
+    "noSpendDays": {},
+    "positions": [],
+    "liabilities": [],
+    "incomeLog": [],
+    "netWorth": {},
+    "resale": {},
+    "payFirst": { "amount": null, "done": {} }
   },
   "visionBoard": [],
   "monthlyResets": {},

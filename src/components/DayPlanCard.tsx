@@ -58,7 +58,7 @@ export default function DayPlanCard({ goTab }: { goTab?: (t: TabId) => void }) {
       <ul className="mt-2">
         {plan.map((e) => (
           <li key={`${e.kind}:${e.id}`} className="flex items-center gap-2 py-1.5">
-            {e.kind === 'quest' || e.kind === 'task' || e.kind === 'skin' ? <CheckBox on={e.done} label={e.title} onClick={() => toggle(e)} /> : <span className="w-6 shrink-0 text-center" aria-hidden>{e.done ? '✓' : '•'}</span>}
+            {e.kind === 'quest' || e.kind === 'task' || e.kind === 'skin' || e.kind === 'epargne' ? <CheckBox on={e.done} label={e.title} onClick={() => toggle(e)} /> : <span className="w-6 shrink-0 text-center" aria-hidden>{e.done ? '✓' : '•'}</span>}
             <span className="min-w-0 flex-1 text-sm">
               <span className={e.done ? 'line-through opacity-60' : ''}>{e.title}</span>
               <span className="muted block text-xs">{e.when} · {e.xp} XP · {e.pillarLabel}</span>
