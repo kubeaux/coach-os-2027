@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { ROOT, loadCore, readDb } from '../mcp/io.mjs'
+import { ROOT, loadCore, readDb, todayOf } from '../mcp/io.mjs'
 
 export async function updateLiveBriefing() {
   const extra = process.env.COACHOS_EXPORT_DIR
@@ -11,7 +11,7 @@ export async function updateLiveBriefing() {
   const dirs = [...new Set([process.env.COACH_DATA_DIR ? null : path.join(ROOT, 'exports'), extra ? path.resolve(extra) : null].filter(Boolean))]
   if (!dirs.length) return []
   const core = await loadCore()
-  const text = core.briefing(core.prepare(readDb()), core.today())
+  const text = core.briefing(core.prepare(readDb()), todayOf(core))
   return dirs.map((dir) => {
     fs.mkdirSync(dir, { recursive: true })
     const file = path.join(dir, 'coachos-live.md')

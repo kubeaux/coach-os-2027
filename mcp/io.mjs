@@ -32,22 +32,28 @@ const parse = (text) => {
 }
 export const readDb = () => parse(readText())
 
-/** Copie datée avant écriture ; seules les copies « pre-mcp-* » sont renouvelées (les quotidiennes restent). */
-function backup(text) {
+/** Date du jour ; COACH_TODAY la fige, uniquement sur une copie de la base (COACH_DATA_DIR), pour les tests. */
+export const todayOf = (core) => {
+  const forced = process.env.COACH_TODAY
+  return process.env.COACH_DATA_DIR && /^\d{4}-\d{2}-\d{2}$/.test(forced ?? '') ? forced : core.today()
+}
+
+/** Copie datée avant écriture ; seules les copies du même préfixe sont renouvelées (les quotidiennes restent). */
+function backup(text, tag) {
   const dir = path.join(DATA_DIR, 'backups')
   fs.mkdirSync(dir, { recursive: true })
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-  fs.writeFileSync(path.join(dir, `pre-mcp-${stamp}-${crypto.randomBytes(2).toString('hex')}.json`), text, { encoding: 'utf8', flag: 'wx', mode: 0o600 })
-  const old = fs.readdirSync(dir).filter((f) => /^pre-mcp-.*\.json$/.test(f)).sort().slice(0, -KEEP)
+  fs.writeFileSync(path.join(dir, `${tag}-${stamp}-${crypto.randomBytes(2).toString('hex')}.json`), text, { encoding: 'utf8', flag: 'wx', mode: 0o600 })
+  const old = fs.readdirSync(dir).filter((f) => f.startsWith(`${tag}-`) && f.endsWith('.json')).sort().slice(0, -KEEP)
   for (const f of old) fs.unlinkSync(path.join(dir, f))
 }
 
 /** Sauvegarde, puis fichier temporaire unique et renommage. Recommence si la base a changé entre-temps. */
-export function writeDb(mutate) {
+export function writeDb(mutate, tag = 'pre-mcp') {
   for (let attempt = 0; attempt < 3; attempt++) {
     const text = readText()
     const { db, result } = mutate(parse(text))
-    backup(text)
+    backup(text, tag)
     const tmp = `${DB_FILE}.mcp-${process.pid}-${crypto.randomBytes(3).toString('hex')}.tmp`
     const fd = fs.openSync(tmp, 'wx')
     try {

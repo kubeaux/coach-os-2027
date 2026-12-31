@@ -1,0 +1,104 @@
+// Plan du jour (3 à 5 quêtes) et état des rappels « [COS:date:id] ». Fonctions pures : rien n'est inventé,
+// tout vient des quêtes, tâches, séances, routine d'acting et skincare déjà présentes.
+import type { Db, Pillar, Quest } from '../types'
+import { checkValue, isActive, isChecked, isHabit, withValue } from './habits'
+import { PILLARS, dayMode } from './hunter'
+import { checkAllSkin, skinLog, stepsFor, toggleSkin, type Moment } from './look'
+import { logOf, suggestedFormat } from './actingRoutine'
+import { logHardSets, logsOn, sessionForDate } from './calc'
+
+export interface PlanEntry {
+  id: string
+  kind: 'quest' | 'task' | 'training' | 'acting' | 'skin' | 'rest'
+  title: string
+  /** « HH:MM » quand il est connu, sinon le moment de la journée. */
+  when: string
+  xp: number
+  pillar: Pillar
+  pillarLabel: string
+  done: boolean
+}
+
+export const PLAN_MAX = 5
+const PERIOD = { matin: 'Matin', aprem: 'Après-midi', soir: 'Soir' } as const
+const MOMENTS: Record<string, Moment> = { 'skin-am': 'morning', 'skin-pm': 'evening' }
+const isTime = (s?: string) => !!s && /^\d{2}:\d{2}$/.test(s)
+/** Ordre d'affichage : un horaire précis, ou le milieu de son moment. */
+const rank = (when: string) => (isTime(when) ? when : ({ Matin: '09:00', Midi: '12:30', 'Après-midi': '15:00', Journée: '16:00', Soir: '21:00' }[when] ?? '16:00'))
+
+const entry = (e: Omit<PlanEntry, 'pillarLabel'>): PlanEntry => ({ ...e, pillarLabel: PILLARS.find((p) => p.id === e.pillar)?.label ?? e.pillar })
+
+const dailyQuest = (q: Quest, day: string) =>
+  q.status !== 'archived' && q.status !== 'paused' && (isHabit(q) ? q.freq === 'daily' && isActive(q, day) : q.active && q.recurrence === 'quotidienne')
+
+/** La sélection ne dépend pas de ce qui est déjà coché : elle reste la même toute la journée. */
+export function dayPlan(db: Db, today: string, { finances = true }: { finances?: boolean } = {}): PlanEntry[] {
+  const red = dayMode(db, today) === 'rouge'
+  const allowed = (p: Pillar) => finances || p !== 'finances'
+  const session = sessionForDate(db, today)
+
+  const quests = db.quests
+    .filter((q) => dailyQuest(q, today) && allowed(q.pillar) && !(red && (q.pillar === 'corps' || q.pillar === 'acting')) && !(session && q.auto === 'sport'))
+    .map((q) => ({ top: q.top3 === today, e: entry({ id: q.id, kind: 'quest', title: q.title, when: isTime(q.time) ? q.time! : 'Journée', xp: q.xpReward, pillar: q.pillar, done: isChecked(db, q, today) }) }))
+  const tasks = db.tasks
+    .filter((t) => allowed(t.pillar) && (t.top3 === today || (!!t.dueDate && t.dueDate <= today && (!t.done || t.doneAt?.slice(0, 10) === today))))
+    .map((t) => ({ top: t.top3 === today, e: entry({ id: t.id, kind: 'task', title: t.title, when: isTime(t.dueTime) ? t.dueTime! : PERIOD[t.period], xp: t.xpReward, pillar: t.pillar, done: t.done }) }))
+
+  const fixed: PlanEntry[] = []
+  if (red) {
+    fixed.push(entry({ id: 'rest-body', kind: 'rest', title: 'Repos ou marche légère', when: 'Journée', xp: 0, pillar: 'corps', done: false }))
+    fixed.push(entry({ id: 'rest-voice', kind: 'rest', title: 'Repos vocal', when: 'Journée', xp: 0, pillar: 'acting', done: false }))
+  } else {
+    if (session) fixed.push(entry({ id: 'training', kind: 'training', title: `Séance ${session.name}`, when: 'Journée', xp: 50 + 2 * logsOn(db, today).reduce((n, l) => n + logHardSets(l), 0), pillar: 'corps', done: logsOn(db, today).length > 0 }))
+    if (!quests.some((q) => q.e.pillar === 'acting')) {
+      const format = logOf(db, today)?.format ?? suggestedFormat(db, today)
+      fixed.push(entry({ id: 'acting', kind: 'acting', title: 'Routine voix & corps', when: format === 'c' ? '18:45' : format === 'd' ? 'Midi' : 'Journée', xp: 20, pillar: 'acting', done: !!logOf(db, today)?.validated }))
+    }
+  }
+
+  const top = [...quests, ...tasks].filter((x) => x.top).map((x) => x.e)
+  const others = [...tasks, ...quests].filter((x) => !x.top).map((x) => x.e)
+  // En rouge le repos passe devant ; sinon le Top 3 choisi passe devant.
+  const picked = [...(red ? [...fixed, ...top] : [...top, ...fixed]), ...others].slice(0, PLAN_MAX)
+  // Sous 3 entrées, la skincare complète le plan.
+  for (const id of ['skin-am', 'skin-pm']) {
+    if (picked.length >= 3 || !stepsFor(db, MOMENTS[id], today).length) continue
+    picked.push(entry({ id, kind: 'skin', title: skinTitle(id), when: id === 'skin-am' ? 'Matin' : 'Soir', xp: 3, pillar: 'vie', done: !!reminderState(db, today, id) }))
+  }
+  return picked.sort((a, b) => rank(a.when).localeCompare(rank(b.when)))
+}
+
+// ---------- Rappels « [COS:date:id] » ----------
+const skinTitle = (id: string) => (id === 'skin-am' ? 'Skincare du matin' : 'Skincare du soir')
+
+/** Ce qui est envoyé sur l'iPhone : les quêtes du plan et la skincare. Les tâches ont déjà leur propre rappel. */
+export function reminderItems(db: Db, today: string): { id: string; title: string; time: string; done: boolean }[] {
+  const quests = dayPlan(db, today).filter((e) => e.kind === 'quest').map((e) => ({ id: e.id, title: e.title, time: isTime(e.when) ? e.when : '', done: e.done }))
+  const skin = ['skin-am', 'skin-pm'].filter((id) => stepsFor(db, MOMENTS[id], today).length).map((id) => ({ id, title: skinTitle(id), time: '', done: !!reminderState(db, today, id) }))
+  return [...quests, ...skin]
+}
+
+/** Coché ou non ; null = identifiant inconnu (quête supprimée). */
+export function reminderState(db: Db, date: string, id: string): boolean | null {
+  if (MOMENTS[id]) return !!(MOMENTS[id] === 'morning' ? skinLog(db, date).morningComplete : skinLog(db, date).eveningComplete)
+  const q = db.quests.find((x) => x.id === id)
+  return q ? isChecked(db, q, date) : null
+}
+
+/** Applique un cochage venu de l'iPhone. Rejouable sans effet : l'XP est recalculée, jamais ajoutée deux fois. */
+export function applyReminderCheck(db: Db, date: string, id: string, done: boolean): Db {
+  const state = reminderState(db, date, id)
+  if (state === null || state === done) return db
+  const moment = MOMENTS[id]
+  if (moment) {
+    if (done) return checkAllSkin(db, date, moment)
+    const ids = moment === 'morning' ? skinLog(db, date).morningDoneIds : skinLog(db, date).eveningDoneIds
+    return ids.reduce((acc, stepId) => toggleSkin(acc, date, moment, stepId), db)
+  }
+  const change = (q: Quest): Quest => {
+    if (isHabit(q)) return withValue(q, date, done ? checkValue(q) : 0)
+    const others = q.completedDates.filter((d) => d !== date)
+    return { ...q, completedDates: done ? [...others, date] : others }
+  }
+  return { ...db, quests: db.quests.map((q) => (q.id === id ? change(q) : q)) }
+}

@@ -88,7 +88,9 @@ export function suggestedFormat(db: Db, today: string): ActingFormat {
   const day = weekdayOf(today)
   const base: ActingFormat = day === 6 ? 'e' : [1, 3, 4].includes(day) ? 'c' : 'a'
   if (freshness(db, today)) return base === 'c' && hasFlorent(db, today) ? 'c' : 'b'
-  return base === 'c' && !hasFlorent(db, today) ? 'a' : base
+  const format = base === 'c' && !hasFlorent(db, today) ? 'a' : base
+  // Journée orange : version courte (l'échauffement avant cours reste).
+  return db.dayModes?.[today]?.mode === 'orange' && format !== 'c' ? 'b' : format
 }
 
 export const trainedToday = (db: Db, today: string) => db.logs.some((l) => l.date === today && l.exercises.some((e) => e.sets.length))

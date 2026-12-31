@@ -204,6 +204,7 @@ export interface SyncReport {
   uncheckedFromPhone: number
   pushed: number
   unlinked: number
+  warning?: string
 }
 export interface PlannerReport {
   found: boolean

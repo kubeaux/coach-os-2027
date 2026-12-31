@@ -246,6 +246,8 @@ function applyImport(days, { overwriteManual = false, sourceTag, log, backup = f
   if (sourceTag !== 'raccourci_ios' && changes.some((c) => c.field === 'proteinG')) db.settings = { ...db.settings, quietLevelUp: true }
   db.appleHealthImports = [entry, ...db.appleHealthImports].slice(0, 50)
   writeDbAtomic(db)
+  // Facultatif et sans attente : un échec de Rappels n’affecte jamais l’import.
+  if (db.remindersSettings?.syncAfterImport) setImmediate(() => reminders.sync().catch((e) => console.warn(`Rappels après import : ${e.message}`)))
   return { changes, report, entry }
 }
 

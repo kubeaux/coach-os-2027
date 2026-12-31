@@ -18,7 +18,8 @@ fs.mkdirSync(data)
 const DB = path.join(data, 'coach-db.json')
 const real = path.join(ROOT, 'data', 'coach-db.json')
 const db = migrateCoachDb(fs.existsSync(real) ? JSON.parse(fs.readFileSync(real, 'utf8')) : buildSeed())
-const today = new Date().toLocaleDateString('sv')
+// Date figée : les attentes (échéance « Résonances ») ne périment pas. COACH_TODAY permet d’en essayer une autre.
+const today = process.env.COACH_TODAY || '2027-01-20'
 const CANARY = 'REPERE_PRIVE'
 db.finances.accounts.push({ id: 'z', name: `${CANARY}_compte`, amount: 987654 })
 db.goals2027.push({ id: 'zg', title: `${CANARY}_objectif`, current: 1, target: 987654, unit: '€', note: '', auto: 'savings', pillar: 'finances' })
@@ -31,7 +32,7 @@ fs.writeFileSync(path.join(data, 'coach-settings.json'), JSON.stringify({ webhoo
 let failures = 0
 const check = (name, ok, detail = '') => { if (!ok) failures++; console.log(`${ok ? 'OK   ' : 'ÉCHEC'} ${name}${ok ? '' : ` ${detail}`}`) }
 const leaks = (s) => s.includes(CANARY) || s.includes('987654') || /987[\s ]654/.test(s)
-const envFor = (write) => ({ PATH: process.env.PATH, COACH_DATA_DIR: data, COACHOS_EXPORT_DIR: out, ...(write === undefined ? {} : { COACHOS_MCP_WRITE: write }) })
+const envFor = (write) => ({ PATH: process.env.PATH, COACH_DATA_DIR: data, COACHOS_EXPORT_DIR: out, COACH_TODAY: today, ...(write === undefined ? {} : { COACHOS_MCP_WRITE: write }) })
 
 async function connect(write) {
   const client = new Client({ name: 'test', version: '1' })

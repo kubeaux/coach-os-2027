@@ -453,6 +453,8 @@ export interface Quest {
   /** Jour pour lequel elle est dans le Top 3. */
   top3?: string
   createdAt?: string
+  /** Horaire prévu « HH:MM », facultatif. */
+  time?: string
   /** Jours « AAAA-MM-JJ » où la quête a été validée. */
   completedDates: string[]
   active: boolean
@@ -606,7 +608,13 @@ export interface RemindersSettings {
   lastSyncAt: string | null
   /** Rappels dont la tâche a été supprimée ici : à ne pas réimporter. */
   ignoredIds?: string[]
+  /** Lancer une synchro après chaque import Apple Santé. */
+  syncAfterImport?: boolean
+  /** « AAAA-MM-JJ:id » → dernier état coché commun des rappels de quêtes et skincare. */
+  cosSynced?: Record<string, boolean>
 }
+export type DayMode = 'vert' | 'orange' | 'rouge'
+export interface DayState { mode: DayMode; motif?: string }
 export interface Study {
   id: string
   title: string
@@ -746,6 +754,8 @@ export interface V3State {
   remindersSettings: RemindersSettings
   studies: Study[]
   vegeTransition: VegeTransition
+  /** « AAAA-MM-JJ » → état de la journée choisi à la main ; absent = vert. */
+  dayModes: Record<string, DayState>
   /** Lundi → type de semaine choisi à la main (sinon alternance 3/3). */
   weekTypes: Record<string, WeekType>
   schedule: { nextBlockStart: string; nextBlockType: 'cours' | 'entreprise' }

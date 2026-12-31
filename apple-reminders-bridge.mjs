@@ -1,11 +1,28 @@
-// Pont Apple Rappels (macOS) — une seule liste dédiée. Appelant : server.mjs (/api/reminders/…).
+// Pont Apple Rappels (macOS) — une seule liste dédiée. Appelants : server.mjs (/api/reminders/…) et la ligne de commande :
+//   node apple-reminders-bridge.mjs sync
+// Deux balises en note : « coachos:<id> » (tâches) et « [COS:<date>:<id>] » (quêtes et skincare). Un rappel portant
+// [COS:…] ne crée jamais de tâche. Le dédoublonnage ne se fait que par la balise : un rappel saisi à la main,
+// même avec le titre d’une quête, devient une tâche à 10 XP.
 // Sécurité : execFile + JXA ; le script est constant, les données passent en un argument JSON (jamais concaténées).
 import { execFile } from 'node:child_process'
 import crypto from 'node:crypto'
+import fs from 'node:fs'
+import { pathToFileURL } from 'node:url'
 
 export const DEFAULT_LIST = 'Système 2027'
-export const listNameOf = (db) => String(db.remindersSettings?.listName || '').trim() || DEFAULT_LIST
+/** COACH_REMINDERS_LIST, sinon le réglage, sinon « Système 2027 ». */
+export const listNameOf = (db) => String(process.env.COACH_REMINDERS_LIST || db.remindersSettings?.listName || '').trim() || DEFAULT_LIST
 const MARK = 'coachos:'
+const COS = /\[COS:(\d{4}-\d{2}-\d{2}):([^\]]+)\]/
+/** Au-delà, un rappel de quête n’est plus relu. */
+const COS_DAYS = 30
+
+/** Logique des quêtes et de la skincare, la même que dans l’application (bundle mcp-dist, produit par « npm run build »). */
+export async function loadCos() {
+  const { loadCore } = await import('./mcp/io.mjs')
+  const core = await loadCore()
+  return { items: (db, day) => core.reminderItems(core.prepare(db), day), state: core.reminderState, apply: core.applyReminderCheck }
+}
 
 // Ces scripts ne touchent qu'à la liste demandée (app.lists.whose({ name })).
 export const SCRIPTS = {
@@ -142,13 +159,60 @@ function confirmed(t, done) {
  * Un seul côté a changé → il gagne ; aucun état commun → la modification la plus récente gagne.
  * Les envois vers le téléphone ne sont marqués « synchronisés » qu'après leur réussite (applyResults).
  */
-export function mergeReminders(db, items, { listName, now = new Date() }) {
+/**
+ * Rappels « [COS:…] ». `synced[date:id]` = dernier état commun ; sa présence empêche aussi de recréer un rappel
+ * supprimé sur l’iPhone. Rejouable sans effet : l’XP est recalculée d’après les quêtes, jamais ajoutée.
+ */
+function mergeCos(db, items, { cos, today, report }) {
+  const limit = localDate(new Date(new Date(`${today}T12:00:00`).getTime() - COS_DAYS * 86400000))
+  const before = db.remindersSettings?.cosSynced ?? {}
+  const synced = Object.fromEntries(Object.entries(before).filter(([key]) => key.slice(0, 10) >= limit))
+  const creates = []
+  const completes = []
+  const groups = new Map()
+  for (const item of items) {
+    const [, date, id] = COS.exec(item.body)
+    if (date < limit || date > today) continue
+    const key = `${date}:${id}`
+    groups.set(key, [...(groups.get(key) ?? []), item])
+  }
+  let next = db
+  for (const [key, group] of groups) {
+    const date = key.slice(0, 10)
+    const id = key.slice(11)
+    const local = cos.state(next, date, id)
+    if (local === null) continue // quête supprimée : rien à faire, surtout pas une tâche
+    const base = synced[key]
+    // En cas de doublons, celui qui a changé depuis le dernier état commun l’emporte.
+    const item = group.find((i) => i.completed !== base) ?? group[0]
+    if (item.completed === local) {
+      synced[key] = local
+      continue
+    }
+    const phoneWins = base === undefined ? item.completed : item.completed !== base
+    if (phoneWins) next = cos.apply(next, date, id, item.completed)
+    const state = cos.state(next, date, id)
+    if (state !== local) report[state ? 'checkedFromPhone' : 'uncheckedFromPhone']++
+    if (state === item.completed) synced[key] = state
+    else completes.push({ id: item.id, completed: state, cosKey: key })
+  }
+  for (const q of cos.items(next, today)) {
+    const key = `${today}:${q.id}`
+    if (q.done || groups.has(key) || key in synced) continue
+    creates.push({ taskId: `cos:${key}`, name: q.title, body: `[COS:${key}]`, date: today, time: q.time, completed: false })
+  }
+  if (Object.keys(synced).length || db.remindersSettings?.cosSynced) next = { ...next, remindersSettings: { ...next.remindersSettings, cosSynced: synced } }
+  return { db: next, creates, completes }
+}
+
+export function mergeReminders(db, items, { listName, now = new Date(), cos = null }) {
   const today = localDate(now)
   const ignored = new Set(db.remindersSettings?.ignoredIds ?? [])
   const tasks = db.tasks.map((t) => ({ ...t }))
-  const creates = []
-  const completes = []
   const report = { imported: 0, checkedFromPhone: 0, uncheckedFromPhone: 0, pushed: 0, unlinked: 0 }
+  const tagged = items.filter((i) => COS.test(i.body) && !ignored.has(i.id))
+  const quests = cos ? mergeCos(db, tagged, { cos, today, report }) : { db, creates: [], completes: [] }
+  const { creates, completes } = quests
   const seen = new Set()
 
   const setDone = (t, done, at) => {
@@ -160,7 +224,8 @@ export function mergeReminders(db, items, { listName, now = new Date() }) {
   }
 
   for (const item of items) {
-    if (ignored.has(item.id)) continue
+    // Balise [COS:…] : jamais traité comme une tâche, même si la logique des quêtes est indisponible.
+    if (ignored.has(item.id) || COS.test(item.body)) continue
     const marked = item.body.startsWith(MARK) ? item.body.slice(MARK.length).split(/\s/)[0] : ''
     const t = tasks.find((x) => x.externalId === item.id) ?? tasks.find((x) => !x.externalId && x.id === marked)
     const remote = fromRemote(item)
@@ -233,8 +298,9 @@ export function mergeReminders(db, items, { listName, now = new Date() }) {
     }
   }
 
-  const changed = JSON.stringify(tasks) !== JSON.stringify(db.tasks)
-  return { db: { ...db, tasks }, changed, creates, completes, report }
+  const merged = { ...quests.db, tasks }
+  const changed = JSON.stringify(merged) !== JSON.stringify(db)
+  return { db: merged, changed, creates, completes, report }
 }
 
 /** Reporte dans la base (relue) ce que Rappels a confirmé. */
@@ -242,24 +308,38 @@ export function applyResults(db, result, listName) {
   const tasks = db.tasks.map((t) => ({ ...t }))
   const before = db.remindersSettings?.ignoredIds ?? []
   const ignoredIds = [...before]
+  const cosSynced = { ...db.remindersSettings?.cosSynced }
+  let cosTouched = false
+  const remember = (key, done) => {
+    if (cosSynced[key] !== done) cosTouched = true
+    cosSynced[key] = done
+  }
   for (const c of result.created) {
+    if (c.taskId.startsWith('cos:')) {
+      remember(c.taskId.slice(4), !!c.completed)
+      continue
+    }
     const t = tasks.find((x) => x.id === c.taskId)
     if (t) Object.assign(t, { externalId: c.id, externalList: listName, externalSource: t.externalSource ?? 'apple_reminders' })
     if (t) confirmed(t, !!c.completed)
     else ignoredIds.push(c.id) // supprimée pendant l'envoi
   }
   for (const c of result.completed) {
+    if (c.cosKey) {
+      remember(c.cosKey, c.completed)
+      continue
+    }
     const t = tasks.find((x) => x.externalId === c.id)
     if (t) confirmed(t, c.completed)
   }
-  const changed = JSON.stringify(tasks) !== JSON.stringify(db.tasks) || ignoredIds.length !== before.length
-  return { db: { ...db, tasks, remindersSettings: { ...db.remindersSettings, ignoredIds } }, changed }
+  const changed = cosTouched || JSON.stringify(tasks) !== JSON.stringify(db.tasks) || ignoredIds.length !== before.length
+  return { db: { ...db, tasks, remindersSettings: { ...db.remindersSettings, ignoredIds, ...(cosTouched ? { cosSynced } : {}) } }, changed }
 }
 
 /**
  * @param readDb / writeDb : synchrones. Aucune copie de la base n'est conservée pendant un appel à Rappels.
  */
-export function createRemindersBridge({ readDb, writeDb, platform = process.platform, run = runJxa, disabled = false }) {
+export function createRemindersBridge({ readDb, writeDb, platform = process.platform, run = runJxa, disabled = false, cos = loadCos }) {
   let busy = null
   // Synchro complète et bascule immédiate passent l'une après l'autre : jamais deux créations du même rappel.
   let queue = Promise.resolve()
@@ -295,7 +375,12 @@ export function createRemindersBridge({ readDb, writeDb, platform = process.plat
     const { items } = await run('read', { list: listName })
     // Une lecture ratée ne doit jamais passer pour « tout a été supprimé ».
     if (!Array.isArray(items)) throw fail('Réponse de Rappels illisible : rien n’a été modifié.')
-    const merged = mergeReminders(readDb(), items, { listName })
+    let warning = ''
+    const quests = await cos().catch((e) => {
+      warning = `Quêtes non synchronisées : ${e.message}`
+      return null
+    })
+    const merged = mergeReminders(readDb(), items, { listName, cos: quests })
     if (merged.changed) writeDb(merged.db)
     if (merged.creates.length || merged.completes.length) {
       const result = await run('apply', { list: listName, creates: merged.creates, completes: merged.completes })
@@ -304,7 +389,7 @@ export function createRemindersBridge({ readDb, writeDb, platform = process.plat
       merged.report.pushed = result.created.length + result.completed.length
       if (result.errors) throw fail(`${result.errors} élément(s) n’ont pas pu être envoyés vers Rappels ; ils seront retentés.`)
     }
-    return { ok: true, listName, ...merged.report }
+    return { ok: true, listName, ...merged.report, ...(warning ? { warning } : {}) }
   }
 
   /** Un seul échange à la fois : un appel pendant une synchro en cours reçoit son résultat. */
@@ -366,4 +451,46 @@ export function createRemindersBridge({ readDb, writeDb, platform = process.plat
   }
 
   return { status, sync, toggle }
+}
+
+// ---------- Ligne de commande (launchd à l’ouverture du Mac) ----------
+async function cli() {
+  if (process.argv[2] !== 'sync') throw new Error('Usage : node apple-reminders-bridge.mjs sync')
+  const testData = !!process.env.COACH_DATA_DIR
+  // CoachOS ouvert : c’est lui qui synchronise, pour ne jamais avoir deux écrivains.
+  if (!testData) {
+    const url = `http://127.0.0.1:${Number(process.env.PORT) || 4174}/api/reminders/sync`
+    try {
+      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(300000) })
+      const body = await res.json()
+      if (!res.ok) throw new Error(body.error || `Erreur ${res.status}`)
+      return body
+    } catch (e) {
+      if (e.cause?.code !== 'ECONNREFUSED') throw e
+    }
+  }
+  const io = await import('./mcp/io.mjs')
+  let seen = ''
+  const readDb = () => {
+    const db = io.readDb()
+    seen = JSON.stringify(db)
+    return db
+  }
+  const writeDb = (db) =>
+    io.writeDb((current) => {
+      if (JSON.stringify(current) !== seen) throw new Error('La base a changé pendant la synchro : relance la commande.')
+      seen = JSON.stringify(db)
+      return { db }
+    }, 'pre-rappels')
+  return createRemindersBridge({ readDb, writeDb, disabled: testData && !process.env.COACH_REMINDERS_TEST }).sync()
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
+  cli().then(
+    (report) => console.log(JSON.stringify(report)),
+    (e) => {
+      console.error(e.message)
+      process.exitCode = 1
+    },
+  )
 }

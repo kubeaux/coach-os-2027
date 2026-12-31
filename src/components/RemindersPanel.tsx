@@ -6,7 +6,7 @@ import { remindersStatus, remindersSync, type RemindersStatus, type SyncReport }
 import { Alert, Btn, Card, Field, inputCls } from './ui'
 
 const describe = (r: SyncReport) =>
-  `Synchronisé : ${r.imported} importée(s), ${r.checkedFromPhone} cochée(s) et ${r.uncheckedFromPhone} décochée(s) depuis l’iPhone, ${r.pushed} envoyée(s)${r.unlinked ? `, ${r.unlinked} retirée(s) de Rappels (conservée(s) ici)` : ''}.`
+  `Synchronisé : ${r.imported} importée(s), ${r.checkedFromPhone} cochée(s) et ${r.uncheckedFromPhone} décochée(s) depuis l’iPhone, ${r.pushed} envoyée(s)${r.unlinked ? `, ${r.unlinked} retirée(s) de Rappels (conservée(s) ici)` : ''}.${r.warning ? ` ${r.warning}` : ''}`
 
 export function SyncButton() {
   const { refresh, settle } = useDb()
@@ -47,12 +47,16 @@ export default function RemindersPanel() {
   return (
     <Card title="Pont Apple Rappels (iPhone ↔ Mac)" icon={<Smartphone size={18} />}>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Liste dédiée dans Rappels" hint="Seule cette liste est lue et modifiée. N’y mets pas une liste personnelle : tout son contenu deviendrait des tâches.">
+        <Field label="Liste dédiée dans Rappels" hint="Seule cette liste est lue et modifiée. N’y mets pas une liste personnelle : un rappel saisi à la main y devient une tâche à 10 XP.">
           <input className={inputCls} value={name} placeholder="Système 2027" maxLength={60} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() !== r.listName && set({ listName: name.trim() })} />
         </Field>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" className="h-4 w-4 accent-sky-500" checked={r.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
           Synchroniser automatiquement toutes les 5 minutes
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" className="h-4 w-4 accent-sky-500" checked={!!r.syncAfterImport} onChange={(e) => set({ syncAfterImport: e.target.checked })} />
+          Synchroniser après chaque import Apple Santé
         </label>
       </div>
       <div className="mt-3 flex flex-wrap items-start gap-2">
@@ -63,7 +67,7 @@ export default function RemindersPanel() {
       {error && <Alert tone="red" className="mt-3">{error}</Alert>}
       <p className="muted mt-3 text-xs">
         À la première synchro, macOS demande l’autorisation de contrôler Rappels et la liste est créée ; iCloud la propage sur l’iPhone. Pas de Mac ? Le pont ne fonctionne que
-        sur macOS. Une synchro via l’API Google Tasks pourrait être ajoutée plus tard (elle demandera un projet Google Cloud et ton autorisation) ; elle n’existe pas aujourd’hui.
+        sur macOS. Les quêtes du jour et la skincare sont envoyées avec une balise « [COS:…] » dans la note : ne la modifie pas, c’est elle qui relie le rappel à la quête. Une synchro via l’API Google Tasks pourrait être ajoutée plus tard (elle demandera un projet Google Cloud et ton autorisation) ; elle n’existe pas aujourd’hui.
       </p>
     </Card>
   )

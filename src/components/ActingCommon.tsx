@@ -11,6 +11,7 @@ import { Alert, Btn, Card } from './ui'
 export function FreshBanner() {
   const { db } = useDb()
   const f = freshness(db, todayStr())
+  if (db.dayModes[todayStr()]?.mode === 'rouge') return <Alert tone="red"><b>Journée rouge : repos vocal.</b> Pas d’échauffement ni de filage ; ta série est protégée.</Alert>
   return f ? <Alert tone="blue"><b>Mode fraîcheur vocale ({f.title}) :</b> peu de filages pleine voix, priorité pensée / adresse / version courte.</Alert> : null
 }
 
@@ -58,6 +59,13 @@ export function ActingQuestCard({ onOpen }: { onOpen: () => void }) {
   const format = log?.format ?? suggestedFormat(db, today)
   const def = FORMATS[format]
   const done = def.steps.filter((s) => log?.completedStepIds.includes(`${format}:${s.code}`)).length
+  if (db.dayModes[today]?.mode === 'rouge') {
+    return (
+      <Card title="Acting du jour" icon={<Drama size={20} />}>
+        <FreshBanner />
+      </Card>
+    )
+  }
   return (
     <Card title="Acting du jour" icon={<Drama size={20} />} action={<Btn variant="ghost" onClick={onOpen}>Minuteurs et fiches</Btn>}>
       <div className="space-y-2.5">

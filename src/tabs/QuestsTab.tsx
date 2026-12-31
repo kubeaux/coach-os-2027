@@ -12,6 +12,7 @@ import { useTaskToggle } from '../lib/taskSync'
 import HabitsPanel, { CheckBox } from '../components/HabitsPanel'
 import { ActingQuestCard } from '../components/ActingCommon'
 import SkinBlocks from '../components/SkinBlocks'
+import DayPlanCard from '../components/DayPlanCard'
 import { top3Count } from '../lib/habits'
 import { Btn, Card, Field, PageTitle, inputCls } from '../components/ui'
 
@@ -95,6 +96,8 @@ export default function QuestsTab({ goTab }: { goTab: (t: TabId) => void }) {
     <div className="space-y-4">
       <PageTitle title="Quêtes" subtitle={`${fmtLong(today)} · ${xp} XP au total`} />
       <QuickAdd />
+
+      <DayPlanCard goTab={goTab} />
 
       <ActingQuestCard onOpen={() => goTab('projets')} />
 

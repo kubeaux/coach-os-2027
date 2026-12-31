@@ -47,8 +47,8 @@ function HabitForm({ quest, onClose }: { quest: Quest; onClose: () => void }) {
     if (edit.periods!.some((p) => !p.start || (p.end && p.end < p.start))) return setError('Chaque période a besoin d’un début, avant sa fin.')
     const saved: Quest = { ...edit, title: edit.title.trim(), min: Math.max(1, Math.min(min, target)), recurrence: edit.freq === 'weekly' ? 'hebdo' : edit.freq === 'monthly' ? 'mensuelle' : 'quotidienne' }
     // Seuls les champs du formulaire sont appliqués : coches, pause et Top 3 faits entre-temps restent.
-    const { title, freq, unit, pillar, xpReward, auto, color, note, periods, recurrence } = saved
-    const fields = { title, freq, unit, target: saved.target, min: saved.min, pillar, xpReward, auto, color, note, periods, recurrence }
+    const { title, freq, unit, pillar, xpReward, auto, color, note, periods, recurrence, time } = saved
+    const fields = { title, freq, unit, target: saved.target, min: saved.min, pillar, xpReward, auto, color, note, periods, recurrence, time }
     const replay = (q: Quest) => Object.entries(fixes).reduce((x, [date, v]) => withValue(x, date, v), q)
     update((d) => ({
       ...d,
@@ -78,6 +78,7 @@ function HabitForm({ quest, onClose }: { quest: Quest; onClose: () => void }) {
             <option value="">Aucune</option>{Object.entries(AUTO).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </Field>
+        <Field label="Horaire (facultatif)"><input type="time" className={inputCls} value={edit.time ?? ''} onChange={(e) => set({ time: e.target.value || undefined })} /></Field>
         <Field label="Couleur"><input type="color" className={`${inputCls} h-10`} value={edit.color ?? '#38BDF8'} onChange={(e) => set({ color: e.target.value })} /></Field>
         <div className="md:col-span-2"><Field label="Note"><input className={inputCls} maxLength={200} value={edit.note ?? ''} onChange={(e) => set({ note: e.target.value })} /></Field></div>
 

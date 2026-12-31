@@ -8,6 +8,8 @@ backup-pre-potentiel-data/
 backup-pre-v34/
 backup-pre-v35/
 mcp-dist/
+# Relevés et exports : jamais versionnés
+*.csv
 data/backups/
 exports/*
 !exports/update-live-briefing.mjs

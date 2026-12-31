@@ -164,6 +164,18 @@ console.log('— V3.6 : programme Cours Florent')
   check('deux passages identiques', JSON.stringify(migrateCoachDb(once)), JSON.stringify(once))
   check('19 auteurs pour En scène !', once.actingRoutine.deadlines.find((d) => d.id === 'en-scene')!.repertoire?.length, 19)
   check('Mises en jeu passée : ni J-5 ni prochaine échéance', [A.freshness(once, '2026-12-30'), A.nextSchoolDeadline(once, '2026-12-30')?.id], [null, 'resonances'])
+  check('attendus officiels : 4, 8 et 6', ['resonances', 'alexandrins', 'en-scene'].map((id) => once.actingRoutine.deadlines.find((d) => d.id === id)!.criteria?.length), [4, 8, 6])
+  const empty = base()
+  empty.actingRoutine.deadlines = [{ id: 'alexandrins', title: 'Alexandrins', start: '2027-03-31', end: '2027-04-02', criteria: [], repertoire: [] }]
+  check('liste enregistrée vide : reprise du programme', (migrateCoachDb(empty) as Db).actingRoutine.deadlines.find((d) => d.id === 'alexandrins')!.criteria?.length, 8)
+  empty.actingRoutine.deadlines[0].criteria = ['À moi']
+  check('saisie non vide : jamais écrasée', (migrateCoachDb(empty) as Db).actingRoutine.deadlines.find((d) => d.id === 'alexandrins')!.criteria, ['À moi'])
+  const culture = base()
+  culture.actingLab.cultureBacklog = { films: ['x'], books: [], resources: [] }
+  check('ressources vides complétées, films conservés', [(migrateCoachDb(culture) as Db).actingLab.cultureBacklog!.resources.length, (migrateCoachDb(culture) as Db).actingLab.cultureBacklog!.films], [15, ['x']])
+  culture.actingLab.cultureBacklog.resources = ['mienne']
+  check('ressources saisies conservées', (migrateCoachDb(culture) as Db).actingLab.cultureBacklog!.resources, ['mienne'])
+  r.criteria = []
   check('sans attendus : grille de Mises en jeu annoncée', [A.videoGrid(once, '2026-12-30').criteria.length, A.videoGrid(once, '2026-12-30').note.includes('à renseigner')], [6, true])
   r.criteria = ['Écoute du binôme']
   check('avec attendus : grille de l’échéance', A.videoGrid(once, '2026-12-30').criteria, [{ id: 'resonances:Écoute du binôme', label: 'Écoute du binôme' }])

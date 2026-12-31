@@ -10,6 +10,7 @@ export const RHYTHMS: { id: Freq; label: string; now: string; unit: string }[] =
 ]
 
 export const isHabit = (q: Quest) => !!q.freq
+export const isRedDay = (db: Db, day: string) => db.dayModes?.[day]?.mode === 'rouge'
 
 export const mondayOfDay = (d: string) => addDays(d, 1 - weekdayOf(d))
 export const weekDaysOf = (d: string) => Array.from({ length: 7 }, (_, i) => addDays(mondayOfDay(d), i))
@@ -95,7 +96,8 @@ export function streak(db: Db, q: Quest, today: string): number {
     const days = periodOf(q, cursor)
     if (days[days.length - 1] < first) break
     const met = sumOn(db, q, days) >= need
-    const fullyActive = days.every((d) => isActive(q, d))
+    // Un jour rouge gèle la série des habitudes quotidiennes, comme une pause.
+    const fullyActive = days.every((d) => isActive(q, d)) && !(q.freq === 'daily' && isRedDay(db, cursor))
     if (met) count++
     // Une période en pause ou hors dates est sautée : la série est gelée, pas cassée.
     else if (fullyActive && !current) break

@@ -10,6 +10,7 @@ import MuscleBodyMap from '../components/MuscleBodyMap'
 import { FreshBanner } from '../components/ActingCommon'
 import { PotentialStatusCard, TransitionStatusCard } from '../components/TransitionCards'
 import DayCard from '../components/DayCard'
+import DayPlanCard from '../components/DayPlanCard'
 import { currentQuarter, quarterBadge } from '../lib/schedule'
 import { Btn, Card } from '../components/ui'
 
@@ -54,7 +55,7 @@ export default function StatusTab({ goTab, goLive, openTransition }: { goTab: (t
   const attrs = attributeScores(events)
   const balance = lifeBalance(events, today)
   const { rank, tested } = useMemo(() => globalRank(db, today), [db, today])
-  const serie = streak(events, today)
+  const serie = streak(events, today, db.dayModes)
 
   return (
     <div className="space-y-4">
@@ -92,6 +93,7 @@ export default function StatusTab({ goTab, goLive, openTransition }: { goTab: (t
       <FreshBanner />
 
       <div className="grid items-start gap-4 lg:grid-cols-2">
+        <DayPlanCard goTab={goTab} />
         <DayCard goTab={goTab} />
         <PotentialStatusCard onOpen={() => goTab('checkpoints')} />
         <TransitionStatusCard onOpen={openTransition} />

@@ -66,9 +66,20 @@ export function migrateCoachDb(raw) {
   const routine = out.actingRoutine
   if (isPlainObj(routine) && Array.isArray(routine.deadlines)) {
     const known = new Set(routine.deadlines.map((d) => d?.id))
-    const merged = routine.deadlines.map((d) => ({ ...structuredClone(florent.find((f) => f.id === d?.id) ?? {}), ...d }))
+    const merged = routine.deadlines.map((d) => {
+      const ref = florent.find((f) => f.id === d?.id) ?? {}
+      const next = { ...structuredClone(ref), ...d }
+      // Une liste enregistrée vide ne masque pas le programme ; une liste saisie (non vide) l’emporte toujours.
+      for (const key of ['criteria', 'repertoire']) if (Array.isArray(d?.[key]) && !d[key].length && ref[key]?.length) next[key] = structuredClone(ref[key])
+      return next
+    })
     const missing = florent.filter((f) => !known.has(f.id)).map((f) => structuredClone(f))
     out.actingRoutine = { ...routine, deadlines: [...missing, ...merged] }
+  }
+  // Sous-clé de second niveau (non couverte par la boucle ci-dessus) : ressources pédagogiques restées vides.
+  const culture = out.actingLab?.cultureBacklog
+  if (isPlainObj(culture) && !culture.resources?.length) {
+    out.actingLab = { ...out.actingLab, cultureBacklog: { ...culture, resources: [...V3_DEFAULTS.actingLab.cultureBacklog.resources] } }
   }
   // La transition végé se calcule désormais sur 28 jours glissants (l'ancien réglage 14/30 est remplacé).
   if (isPlainObj(out.vegeTransition) && out.vegeTransition.windowDays !== 28) out.vegeTransition = { ...out.vegeTransition, windowDays: 28 }

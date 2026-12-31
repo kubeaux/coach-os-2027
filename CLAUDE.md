@@ -54,7 +54,7 @@
 - **Navigation supérieure épurée** : barre horizontale de pilules compactes en haut (comme un operating system éditorial) regroupant les vues : `Accueil`, `Entraînement`, `Nutrition`, `Corps & Récup`, `Labo Vidéo`, `Photos`, `Bilans`, `Science`. Garder l'accès direct à `Séance Live` et `Year in Dots` sans jamais dépasser la largeur d'un écran 13".
 
 ### Migration non destructive obligatoire
-- Créer une fonction `migrateCoachDb(raw)` dans `server.mjs` (exécutée au démarrage et sur `/api/data`) qui **préserve 100 % des champs V1 existants** et complète uniquement les nouvelles clés V2 manquantes avec des valeurs par défaut sûres :
+- Créer une fonction `migrateCoachDb(raw)` dans `server/migrate.mjs` (importée par `server.mjs`, exécutée au démarrage et sur `/api/data`) qui **préserve 100 % des champs V1 existants** et complète uniquement les nouvelles clés V2 manquantes avec des valeurs par défaut sûres :
   - `checkins`: journal quotidien biométrique (pouls repos, HRV optionnel, stress 1–5, énergie matin 1–5, charge/batterie perçue, humeur, notes)
   - `soreness`: statut articulaire par zone (`epaules`, `coudes`, `poignets`, `bas_dos`, `hanches`, `genoux`, `ischios`, `chevilles` -> `'ok' | 'tension' | 'douleur'`)
   - `bodyScans`: mesures de composition corporelle (`date`, `bodyFatPct`, `leanMassKg`, `source: 'saisi' | 'estime' | 'importe'`)

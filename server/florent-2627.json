@@ -24,7 +24,12 @@
     "format": "Binôme : 2 scènes d’une même pièce + résonances artistiques (sans parole, image, poésie, chanson, slam)",
     "duration": "6 min au total",
     "constraints": "Sans régie (usage possible du son)",
-    "criteria": [],
+    "criteria": [
+      "Incarnation claire des scènes en s'appuyant sur une analyse du texte, des intentions et des enjeux",
+      "Mobilisation des outils techniques acquis dans les différents trainings depuis le début de la saison",
+      "Intégration d'une ou de plusieurs résonances artistiques cohérentes avec la matière dramatique",
+      "Engagement de la créativité et de la sensibilité pour nourrir l'approche artistique du jeu"
+    ],
     "repertoire": [
       "Tchekhov",
       "Shakespeare",
@@ -42,7 +47,16 @@
     "format": "Scène en binôme + scène chorale collective",
     "duration": "Binôme 4 min + chorale 10 min",
     "constraints": "Sans régie (usage possible du son)",
-    "criteria": []
+    "criteria": [
+      "Présence",
+      "Clarté du propos avec maîtrise du rythme, de la diction et de la respiration",
+      "Capacité d'écoute",
+      "Engagement corporel",
+      "Précision de l'adresse",
+      "Réactivité",
+      "Aptitude à s'inscrire dans un travail collectif",
+      "Capacité à porter individuellement et ensemble une parole vibrante et pleinement incarnée"
+    ]
   },
   {
     "id": "en-scene",
@@ -52,7 +66,14 @@
     "format": "Binôme + en réplique dans la scène d’un camarade (vu 2 fois par le jury)",
     "duration": "4 min max",
     "constraints": "Sans régie (usage possible du son)",
-    "criteria": [],
+    "criteria": [
+      "Faire entendre un propos clair",
+      "Articuler avec précision",
+      "Maîtriser sa voix et son rythme",
+      "Faire vivre un véritable moment de jeu avec sa ou son partenaire, incarné et concret",
+      "S'approprier pleinement le texte",
+      "S'inscrire dans l'instant présent"
+    ],
     "repertoire": [
       "Dea Loher",
       "Magali Mougel",

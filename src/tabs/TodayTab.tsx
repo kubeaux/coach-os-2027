@@ -94,9 +94,13 @@ export default function TodayTab({ goLive, goTab }: { goLive: (id: string) => vo
   // ---------- Titre éditorial dynamique ----------
   const score = rd.score
   const low = hasMorning && ((d.sleep !== undefined && d.sleep < 6) || (d.fatigue !== undefined && d.fatigue <= 2) || (score !== null && score < 60))
+  const red = db.dayModes[today]?.mode === 'rouge'
   let line1: string
   let line2: string
-  if (!hasMorning) {
+  if (red) {
+    line1 = 'Journée rouge.'
+    line2 = 'Repos ou marche légère.'
+  } else if (!hasMorning) {
     line1 = 'Nouvelle journée.'
     line2 = 'Fais ton point en 15 sec.'
   } else if (score === null) {
@@ -146,7 +150,7 @@ export default function TodayTab({ goLive, goTab }: { goLive: (id: string) => vo
   const startSession = () => (todaySession ? goLive(todaySession.id) : next ? goLive(next.session.id) : goTab('live'))
 
   const quick: { label: string; sub: string; icon: ReactNode; run: () => void }[] = [
-    { label: 'Démarrer Séance Live', sub: db.live ? 'Reprendre la séance en cours' : todaySession ? todaySession.name : next ? `Prochaine : ${next.session.name}` : 'Aucune séance prévue', icon: <Dumbbell size={18} />, run: startSession },
+    { label: 'Démarrer Séance Live', sub: db.live ? 'Reprendre la séance en cours' : red ? 'Journée rouge : pas de musculation' : todaySession ? todaySession.name : next ? `Prochaine : ${next.session.name}` : 'Aucune séance prévue', icon: <Dumbbell size={18} />, run: startSession },
     { label: 'Check-in matin', sub: hasMorning ? 'Modifier mon point du jour' : '15 secondes', icon: <ClipboardCheck size={18} />, run: () => setCheckinOpen(true) },
     { label: 'Logger un repas', sub: 'Photo ou saisie rapide', icon: <UtensilsCrossed size={18} />, run: () => goTab('nutrition') },
     { label: 'Analyser une vidéo', sub: 'Planche de 8 images clés', icon: <Video size={18} />, run: () => goTab('video') },

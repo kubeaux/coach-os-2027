@@ -5,12 +5,12 @@ import path from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
-import { ROOT, loadCore, readDb, writeDb } from './mcp/io.mjs'
+import { ROOT, loadCore, readDb, todayOf, writeDb } from './mcp/io.mjs'
 
 console.log = console.info = console.debug = console.warn = (...args) => console.error(...args)
 
 const core = await loadCore()
-const server = new McpServer({ name: 'coachos', version: '3.5.0' })
+const server = new McpServer({ name: 'coachos', version: '3.6.0' })
 const text = (value) => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 1) }] })
 // Une ligne stderr par appel (outil, durée, taille) : jamais de contenu personnel.
 const safely = (name, fn) => async (args) => {
@@ -33,7 +33,7 @@ const read = (name, description, days, build) =>
       annotations: { readOnlyHint: true, openWorldHint: false },
       ...(days ? { inputSchema: { days: z.number().int().min(1).max(90).default(days).describe(`Nombre de jours (défaut ${days})`) } } : {}),
     },
-    safely(name, ({ days: d }) => build(core.prepare(readDb()), core.today(), d)),
+    safely(name, ({ days: d }) => build(core.prepare(readDb()), todayOf(core), d)),
   )
 
 read('coachos_get_briefing', 'Briefing complet CoachOS en Markdown (sans les finances).', 0, core.briefing)
@@ -52,7 +52,7 @@ if (process.env.COACHOS_MCP_WRITE === '1') {
       name,
       { description: `${description} Une copie de la base est faite avant.`, inputSchema, annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false } },
       safely(name, (args) => {
-        const result = writeDb((db) => apply(db, core.today(), args))
+        const result = writeDb((db) => apply(db, todayOf(core), args))
         refreshBriefing()
         return { ok: true, ...result }
       }),

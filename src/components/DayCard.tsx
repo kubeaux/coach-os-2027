@@ -72,7 +72,7 @@ export default function DayCard({ goTab }: { goTab: (t: TabId) => void }) {
           <Btn variant="ghost" className="mt-1" onClick={() => goTab('projets')}>Ouvrir le dossier</Btn>
         </div>
       )}
-      {hasFlorent(db, today) && <p className="muted mt-2 text-xs">Cours Florent ce soir, 19h30 – 22h30.</p>}
+      {hasFlorent(db, today) && <p className="muted mt-2 text-xs">Cours Florent ce soir, 19h30 – 22h30.{db.dayModes[today]?.mode === 'rouge' ? ' Journée rouge : repos vocal, préviens ton cours si besoin.' : ''}</p>}
     </Card>
   )
 }

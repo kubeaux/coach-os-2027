@@ -8,7 +8,8 @@ import { acwr, dailyOf, fiberOf, fmt, goalValue, periodMacros } from './calc'
 import { MUSCLES, MUSCLE_LABEL } from './muscles'
 import { TESTS, bodyweightAt, globalRank, muscleRanks, testStatus } from './RankEngine'
 import { GIRTHS, bfError, currentGirths, girthTarget, potentialState, waistAndRatio, weight7d } from './potential'
-import { ATTRIBUTES, attributeScores, dayReadiness, jarvis, levelFromXp, streak, totalXp, xpEvents } from './hunter'
+import { ATTRIBUTES, attributeScores, dayReadiness, jarvis, levelFromXp, streak, totalXp, xpEvents, dayMode } from './hunter'
+import { dayPlan } from './dayPlan'
 import { proteinSplit, supplementsOf, vegeLogOf, vegeTargets, weekPlants } from './vege'
 import { B12_ALERT, ESTABLISHED_WEEKS, PHASE_LABEL, adherence, gateOf, planOf, proteinHold, safetyOf, vegeWeeks } from './transition'
 import { FORMATS, WEEK_TARGET, coachAlerts, dominantFormat, doneThisWeek, freshness, lastWith, meanEffort, mechanicalSignal, nextDeadline, orlAlert, pendingPassage, validatedDays, alexandrinStatus, classeLibreReminder, weekLabel } from './actingRoutine'
@@ -22,11 +23,14 @@ export function buildBriefing(db: Db, today: string, { finances = true }: { fina
   const week = range(addDays(today, -6), today)
   const soon = addDays(today, 60)
 
+  L.push('## Plan du jour', `- Mode de la journée : ${dayMode(db, today)}${db.dayModes?.[today]?.motif ? ` (${db.dayModes[today].motif})` : ''}`)
+  L.push(...dayPlan(db, today, { finances }).map((i) => `- ${i.when} · ${i.title} · ${i.xp} XP · ${i.pillarLabel}${i.done ? ' (fait)' : ''}`), '')
+
   const events = xpEvents(db, today)
   const { level } = levelFromXp(totalXp(events))
   const attrs = attributeScores(events)
   L.push('## Niveau, XP et rangs')
-  L.push(`- Niveau ${level} · ${totalXp(events)} XP · série de ${streak(events, today)} jour(s) · rang global ${globalRank(db, today).rank ?? 'non évalué'}`)
+  L.push(`- Niveau ${level} · ${totalXp(events)} XP · série de ${streak(events, today, db.dayModes)} jour(s) · rang global ${globalRank(db, today).rank ?? 'non évalué'}`)
   L.push(`- Attributs (XP) : ${ATTRIBUTES.filter((a) => finances || a.id !== 'ric').map((a) => `${a.code} ${attrs[a.id].xp}`).join(', ')}`)
   for (const t of TESTS) {
     const s = testStatus(db, t, today)

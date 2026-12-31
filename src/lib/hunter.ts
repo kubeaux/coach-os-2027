@@ -1,6 +1,6 @@
 // XP, niveau, attributs et briefing : tout est recalculé à partir des actions réelles.
 // Rien n'est incrémenté « à la main » : décocher ou supprimer retire les points.
-import type { Db, HunterAttribute, Pillar } from '../types'
+import type { Db, DayMode, HunterAttribute, Pillar } from '../types'
 import { addDays } from './dates'
 import { acwr, dailyOf, logHardSets, logSetCount, metricDone, readiness } from './calc'
 import { ZONE_LABEL } from './recovery'
@@ -107,15 +107,14 @@ export function attributeScores(events: XpEvent[]): Record<HunterAttribute, { xp
   ) as Record<HunterAttribute, { xp: number; level: number }>
 }
 
-/** Jours d'affilée avec au moins une action ; aujourd'hui pas encore fait ne casse pas la série. */
-export function streak(events: XpEvent[], today: string): number {
+export const dayMode = (db: Db, date: string): DayMode => db.dayModes?.[date]?.mode ?? 'vert'
+
+/** Jours d'affilée avec au moins une action ; aujourd'hui pas encore fait, ou un jour rouge sans action, ne casse pas la série. */
+export function streak(events: XpEvent[], today: string, modes: Db['dayModes'] = {}): number {
   const days = new Set(events.filter((e) => e.action).map((e) => e.date))
   let d = days.has(today) ? today : addDays(today, -1)
   let n = 0
-  while (days.has(d)) {
-    n++
-    d = addDays(d, -1)
-  }
+  for (; days.has(d) || modes[d]?.mode === 'rouge'; d = addDays(d, -1)) if (days.has(d)) n++
   return n
 }
 
@@ -139,7 +138,9 @@ export function dayReadiness(db: Db, today: string): { score: number | null; fro
 export function jarvis(db: Db, today: string): string {
   const pain = Object.entries(db.soreness).filter(([, v]) => v?.status === 'douleur').map(([k]) => ZONE_LABEL[k].toLowerCase())
   if (pain.length) return `Douleur signalée (${pain.join(', ')}) : évite le mouvement qui la déclenche, ne force pas, et consulte si elle persiste.`
+  if (dayMode(db, today) === 'rouge') return 'Journée rouge : repos ou marche légère, repos vocal. Ta série est protégée. Si un symptôme persiste ou s’aggrave, consulte.'
   if (acwr(db, today).tone === 'red') return 'Charge élevée cette semaine : aucune série en plus aujourd’hui.'
+  if (dayMode(db, today) === 'orange') return 'Journée orange : version courte, aucun record, garde de la marge.'
   const { score } = dayReadiness(db, today)
   if (score === null) return 'Je n’ai pas encore ta forme du jour. Règle le curseur d’énergie pour que je calibre la charge.'
   if (score < 60) return 'Readiness < 60 % : bascule en mode Récupération aujourd’hui, garde 1–2 RIR de marge et privilégie les quêtes légères.'

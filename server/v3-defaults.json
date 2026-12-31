@@ -32,7 +32,23 @@
         "Qu’est-ce que le cinéma ? — André Bazin",
         "Faire un film — Sidney Lumet"
       ],
-      "resources": []
+      "resources": [
+        "Théâtre : Comédie Française",
+        "Théâtre : Théâtre en acte – Réseau Canopé (avec théâtre-contemporain.net)",
+        "Théâtre : Les pastilles vidéo du Festival d’Avignon",
+        "Théâtre : ARTCENA (Centre national des arts du cirque, de la rue et du théâtre)",
+        "Podcast théâtre : Entendre le théâtre (BnF)",
+        "Podcast théâtre : Les podcasts du théâtre du Rond-Point",
+        "Podcast théâtre : Fictions / Théâtre et Cie.",
+        "Podcast théâtre : Le son de la scène (série d’interviews)",
+        "Cinéma : Blow-Up (ARTE, Luc Lagier)",
+        "Cinéma : La Cinémathèque (Cinémathèque française)",
+        "Podcast cinéma : Delmas fait son cinéma",
+        "Comédie musicale : Musical Avenue",
+        "Comédie musicale : Regard en coulisses",
+        "Podcast comédie musicale : 42ème Rue (France Musique)",
+        "Podcast comédie musicale : All that Jazz"
+      ]
     }
   },
   "contentPipeline": {
@@ -79,6 +95,7 @@
     "listName": "",
     "lastSyncAt": null
   },
+  "dayModes": {},
   "weekTypes": {},
   "schedule": {
     "nextBlockStart": "",

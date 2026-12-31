@@ -8,7 +8,8 @@ import { buildBriefing } from '../lib/briefing'
 import { MUSCLES, MUSCLE_LABEL } from '../lib/muscles'
 import { TESTS, globalRank, muscleRanks, testStatus } from '../lib/RankEngine'
 import { potentialState, weight7d } from '../lib/potential'
-import { dayReadiness, streak, xpEvents } from '../lib/hunter'
+import { dayMode, dayReadiness, streak, xpEvents } from '../lib/hunter'
+import { dayPlan } from '../lib/dayPlan'
 import { adherence, gateOf, planOf, proteinHold, safetyOf, setMainMeal } from '../lib/transition'
 import { currentQuarter, quarterBadge } from '../lib/schedule'
 import { isActive, isChecked, isHabit, upcomingStart } from '../lib/habits'
@@ -62,6 +63,7 @@ export function status(db: Db, now: string) {
     bloc: { semaine: weekOf(now, db.settings.blockStart), sur: db.settings.blockWeeks, rirCible: targetRir(weekOf(now, db.settings.blockStart)).label },
     cycle: quarterBadge(currentQuarter(now)),
     poidsMoyen7j: w ? { kg: n(w.kg, 2), pesees: w.n } : null,
+    modeJournee: dayMode(db, now),
     readiness: { pct: ready.score, origine: ready.from },
     santeRecente: last(now, 7).map((d) => {
       const day = dailyOf(db, d)
@@ -173,7 +175,9 @@ export function quests(db: Db, now: string, days: number) {
   const habits = open(db.quests).filter((q) => q.status !== 'archived' && !upcomingStart(q, now) && (isHabit(q) ? isActive(q, now) : q.active))
   return redact({
     date: now,
-    serieJours: streak(events, now),
+    serieJours: streak(events, now, db.dayModes),
+    modeJournee: dayMode(db, now),
+    planDuJour: dayPlan(db, now, { finances: false }),
     quetes: habits.map((q) => ({ titre: q.title, pilier: q.pillar, rythme: q.freq ?? 'daily', faiteAujourdhui: isChecked(db, q, now), enPause: q.status === 'paused' })),
     taches: open(db.tasks).filter((t) => (t.done ? t.doneAt?.slice(0, 10) === now : !t.dueDate || t.dueDate <= now)).map((t) => ({ titre: t.title, moment: t.period, echeance: t.dueDate ?? null, faite: t.done })),
     historique: last(now, days).map((d) => ({
@@ -183,6 +187,9 @@ export function quests(db: Db, now: string, days: number) {
     })),
   })
 }
+
+// ---------- Rappels « [COS:…] » (utilisé par le pont, jamais exposé par MCP) ----------
+export { applyReminderCheck, reminderItems, reminderState } from '../lib/dayPlan'
 
 // ---------- Écriture (base migrée complète en entrée, jamais la version filtrée) ----------
 export interface Write { db: Db; result: Record<string, unknown> }
