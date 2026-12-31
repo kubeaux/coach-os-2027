@@ -680,6 +680,16 @@ export type PieceCategory = 'haut' | 'bas' | 'couche' | 'chaussures' | 'accessoi
 export type WardrobeContext = 'bureau' | 'florent' | 'sortie' | 'salle' | 'contenu'
 export type WearGroup = 'bureau' | 'florent' | 'amis' | 'contenu'
 export type WearFeedback = 'froid' | 'chaud' | 'inconfort' | 'remonte' | 'trop_long' | 'mouille'
+export type PieceRole = 'sous_couche' | 'haut' | 'midlayer' | 'couche_ext' | 'bas' | 'chaussures' | 'accessoire' | 'parfum'
+export type Registre = 'tailoring' | 'casual_propre' | 'workwear' | 'street_sport' | 'sport_pur'
+export type Coupe = 'ajuste' | 'boxy_court' | 'droit' | 'ample' | 'oversize' | 'long_structure'
+export type Saison = 'ete' | 'mi_saison' | 'hiver' | 'toutes'
+export interface StyleSlot { role: PieceRole; registres?: Registre[]; coupes?: Coupe[]; motsCles?: string[]; optionnel?: boolean }
+export interface Formule { nom: string; contextes: WardrobeContext[]; slots: StyleSlot[]; detailStyle: string }
+export interface Favorite { nom: string; contextes: WardrobeContext[]; pieces: string[]; detailStyle: string }
+export interface StyleOverride { piece: string; role?: PieceRole; registre?: Registre; coupe?: Coupe; saison?: Saison; contextesAutorises?: WardrobeContext[]; estAccent?: boolean }
+export type RejectReason = 'silhouette' | 'association' | 'hors_saison' | 'trop_sport'
+export interface RejectedCombo { id: string; date: string; pieceIds: string[]; motif: RejectReason }
 export interface Piece {
   id: string
   nom: string
@@ -700,6 +710,12 @@ export interface Piece {
   couleurDominante: string
   notes: string
   aVerifier: string[]
+  /** Absents = déduits du nom (voir lib/wardrobeStyle). */
+  role?: PieceRole
+  registre?: Registre
+  coupe?: Coupe
+  saison?: Saison
+  estAccent?: boolean
 }
 export interface WearLog { date: string; outfitId: string; pieceIds: string[]; groupes: WearGroup[]; retours: WearFeedback[]; photoUrl?: string; note: string }
 export interface WishItem { id: string; nom: string; type: 'achat' | 'retouche'; priorite: number; categorieManque: string; statut: 'ouvert' | 'fait'; note: string }
@@ -713,7 +729,7 @@ export interface WardrobeSettings {
 }
 /** Choix du jour (contextes et météo retenue), relu sans réseau par le briefing et le MCP. */
 export interface WardrobeDay { date: string; contextes: WardrobeContext[]; ressentieMin?: number | null; pluie?: boolean | null; source?: 'open-meteo' | 'manuel' }
-export interface Wardrobe { pieces: Piece[]; wearLogs: WearLog[]; wishlist: WishItem[]; settings: WardrobeSettings; jour?: WardrobeDay }
+export interface Wardrobe { pieces: Piece[]; wearLogs: WearLog[]; wishlist: WishItem[]; settings: WardrobeSettings; jour?: WardrobeDay; templates?: Formule[]; favorites?: Favorite[]; overrides?: StyleOverride[]; rejectedCombos?: RejectedCombo[] }
 export interface WeatherData {
   date: string
   fetchedAt: string

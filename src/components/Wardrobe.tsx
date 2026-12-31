@@ -4,10 +4,11 @@ import { Download, RefreshCw, Shirt, Upload, X } from 'lucide-react'
 import type { Piece, Wardrobe as WardrobeData, WardrobeContext, WardrobeDay, WearFeedback, WearGroup, WeatherData } from '../types'
 import { useDb } from '../lib/store'
 import { diffDays, fmtShort, todayStr } from '../lib/dates'
-import { fetchInventory, fetchWeather, uploadImage } from '../lib/api'
+import { fetchInventory, fetchStyle, fetchWeather, uploadImage } from '../lib/api'
+import { COUPES, REGISTRES, ROLES, SAISONS, applyStyle, parseStyle, styleOf, type StyleFile } from '../lib/wardrobeStyle'
 import { uid } from '../lib/calc'
 import {
-  CATEGORIES, CONTEXTS, FEEDBACKS, GROUPS, STATUSES, dayOf, emptyPiece, feedbackFix, loggedDays, logWear, mergeInventory, parseInventory, propose, slug, sortedWishlist,
+  CATEGORIES, CONTEXTS, FEEDBACKS, GROUPS, REJECT_REASONS, STATUSES, rejectOutfit, dayOf, emptyPiece, feedbackFix, loggedDays, logWear, mergeInventory, parseInventory, propose, slug, sortedWishlist,
   summarizeWeather, toYaml, type InventoryImport, type Outfit,
 } from '../lib/wardrobe'
 import { Alert, Badge, Bar, Btn, Card, Empty, Field, Modal, NumField, inputCls } from './ui'
@@ -34,6 +35,8 @@ function Today() {
   const [groups, setGroups] = useState<WearGroup[]>([])
   const [feedback, setFeedback] = useState<WearFeedback[]>([])
   const [photo, setPhoto] = useState<string | undefined>()
+  const [rejecting, setRejecting] = useState<string | null>(null)
+  const rejected = w.rejectedCombos ?? []
   // Le calcul parcourt toutes les combinaisons : il n'est refait que si la base change.
   const { outfits, bloquePluie, alertes } = useMemo(() => propose(db, today), [db, today])
   const setDay = (p: Partial<WardrobeDay>) => save((x) => ({ ...x, jour: { ...day, ...p, date: today } }))
@@ -100,7 +103,15 @@ function Today() {
             <div className="flex items-center justify-between"><span className="font-editorial text-2xl">{'ABC'[i]}</span>{logs.some((l) => l.outfitId === o.id) && <Badge tone="green">Portée</Badge>}</div>
             <ul className="mt-1 text-sm">{o.pieces.map((p) => <li key={p.id}>{p.nom}</li>)}</ul>
             <p className="muted mt-1 text-xs">{o.raison}</p>
-            <Btn variant="soft" className="mt-2" onClick={() => start(o)}>Portée</Btn>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Btn variant="soft" onClick={() => start(o)}>Portée</Btn>
+              <Btn variant="ghost" aria-expanded={rejecting === o.id} onClick={() => setRejecting(rejecting === o.id ? null : o.id)}>Pas mon style</Btn>
+            </div>
+            {rejecting === o.id && (
+              <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Pourquoi">
+                {REJECT_REASONS.map(([id, label]) => <button key={id} className={chip(false)} onClick={() => { save((x) => rejectOutfit(x, o, today, id)); setRejecting(null); setOpen(null) }}>{label}</button>)}
+              </div>
+            )}
             {open === o.id && (
               <div className="mt-2 space-y-2">
                 <div className="flex flex-wrap gap-1.5" role="group" aria-label="Devant qui">{GROUPS.map((g) => <button key={g} aria-pressed={groups.includes(g)} className={chip(groups.includes(g))} onClick={() => setGroups(toggle(groups, g))}>{g}</button>)}</div>
@@ -114,6 +125,14 @@ function Today() {
           </li>
         ))}
       </ul>
+
+      {rejected.length > 0 && (
+        <p className="muted flex flex-wrap items-center gap-2 text-xs">
+          {rejected.length} silhouette{rejected.length > 1 ? 's' : ''} écartée{rejected.length > 1 ? 's' : ''}.
+          <Btn variant="ghost" onClick={() => save((x) => ({ ...x, rejectedCombos: (x.rejectedCombos ?? []).slice(0, -1) }))}>Annuler le dernier rejet</Btn>
+          <Btn variant="ghost" onClick={() => save((x) => ({ ...x, rejectedCombos: [] }))}>Tout réautoriser</Btn>
+        </p>
+      )}
 
       {worn.map(({ log, pieces }) => {
         const fixes = log.retours.flatMap((r) => pieces.map((p) => ({ p, fix: feedbackFix(p, r), r }))).filter((x) => x.fix && Object.entries(x.fix.patch).some(([k, v]) => x.p[k as keyof Piece] !== v))
@@ -166,6 +185,30 @@ function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) 
   )
 }
 
+function StyleModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { w, save } = useWardrobe()
+  const [style, setStyle] = useState<StyleFile | null>(null)
+  const [error, setError] = useState('')
+  const close = () => { setStyle(null); setError(''); onClose() }
+  const preview = style ? applyStyle(w, style) : null
+  return (
+    <Modal open={open} title="Formules et style" onClose={close} wide>
+      <p className="muted text-sm">Lit data/wardrobe-style.yaml sur ce Mac : corrections de pièces, formules et favoris. Les corrections remplacent les champs de style des pièces visées ; tes retouches faites ensuite dans le Dressing restent.</p>
+      <Btn variant="primary" className="mt-2" onClick={() => fetchStyle().then((d) => { setStyle(parseStyle(d)); setError('') }).catch((e: Error) => setError(e.message))}>Lire le fichier de ce Mac</Btn>
+      {error && <Alert tone="red" className="mt-2">{error}</Alert>}
+      {style && preview && (
+        <div className="mt-3 space-y-2 text-sm">
+          <p>{style.overrides.length} correction(s), {style.templates.length} formule(s), {style.favorites.length} favori(s).</p>
+          {!!style.errors.length && <Alert tone="amber">{style.errors.join(' · ')}</Alert>}
+          {preview.matches.some((m) => !m.noms.length) && <Alert tone="amber">Aucune pièce pour : {preview.matches.filter((m) => !m.noms.length).map((m) => m.piece).join(', ')}.</Alert>}
+          <ul className="max-h-48 overflow-auto text-xs">{preview.matches.filter((m) => m.noms.length).map((m, i) => <li key={i}>« {m.piece} » <span className="muted">→ {m.noms.length} : {m.noms.join(', ')}</span></li>)}</ul>
+          <Btn variant="primary" onClick={() => { save((x) => applyStyle(x, style).wardrobe); close() }}>Appliquer</Btn>
+        </div>
+      )}
+    </Modal>
+  )
+}
+
 function PieceRow({ p }: { p: Piece }) {
   const { w, save, patch } = useWardrobe()
   const select = <K extends keyof Piece>(label: string, key: K, options: [string, string, Piece[K]][]) => (
@@ -177,6 +220,15 @@ function PieceRow({ p }: { p: Piece }) {
   )
   const yesNo: [string, string, boolean | 'inconnu'][] = [['inconnu', 'Inconnu', 'inconnu'], ['oui', 'Oui', true], ['non', 'Non', false]]
   const link = (other: string) => save((x) => ({ ...x, pieces: x.pieces.map((y) => (y.id === p.id ? { ...y, incompatibilites: toggle(y.incompatibilites, other) } : y.id === other ? { ...y, incompatibilites: y.incompatibilites.filter((i) => i !== p.id) } : y)) }))
+  const auto = styleOf({ ...p, role: undefined, registre: undefined, coupe: undefined, saison: undefined, estAccent: undefined })
+  const styled = <K extends 'role' | 'registre' | 'coupe' | 'saison'>(label: string, key: K, options: [NonNullable<Piece[K]>, string][]) => (
+    <Field label={label}>
+      <select className={inputCls} value={p[key] ?? ''} onChange={(e) => patch(p.id, { [key]: e.target.value || undefined })}>
+        <option value="">Auto ({options.find((o) => o[0] === auto[key])?.[1] ?? 'inconnu'})</option>
+        {options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
+      </select>
+    </Field>
+  )
   return (
     <li className="rounded-2xl border border-[color:var(--border-soft)] p-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -197,6 +249,15 @@ function PieceRow({ p }: { p: Piece }) {
           {select('Longueur correcte', 'longueurOk', yesNo)}
           {select('Confort', 'confort', [['ok', 'Correct', 'ok'], ['douloureux', 'Douloureux', 'douloureux']])}
           {select('Catégorie', 'categorie', CATEGORIES.map((c) => [c.id, c.label, c.id]))}
+          {styled('Rôle', 'role', ROLES)}
+          {styled('Registre', 'registre', REGISTRES)}
+          {styled('Coupe', 'coupe', COUPES)}
+          {styled('Saison', 'saison', SAISONS)}
+          <Field label="Pièce accent (couleur ou motif fort)">
+            <select className={inputCls} value={p.estAccent === undefined ? '' : p.estAccent ? 'oui' : 'non'} onChange={(e) => patch(p.id, { estAccent: e.target.value ? e.target.value === 'oui' : undefined })}>
+              <option value="">Auto ({auto.accent ? 'oui' : 'non'})</option><option value="oui">Oui</option><option value="non">Non</option>
+            </select>
+          </Field>
           <Field label="Chaleur (1 à 5)"><NumField value={p.chaleur} onCommit={(v) => { if (v && v >= 1 && v <= 5) patch(p.id, { chaleur: Math.round(v) }) }} /></Field>
           <Field label="Niveau de couche (1 à 4)"><NumField value={p.niveauCouche} onCommit={(v) => { if (v && v >= 1 && v <= 4) patch(p.id, { niveauCouche: Math.round(v) }) }} /></Field>
           <Field label="Quantité"><NumField value={p.quantite} onCommit={(v) => { if (v !== undefined && v >= 0) patch(p.id, { quantite: Math.round(v) }) }} /></Field>
@@ -226,6 +287,7 @@ function Dressing() {
   const { w, save } = useWardrobe()
   const today = todayStr()
   const [importing, setImporting] = useState(false)
+  const [styling, setStyling] = useState(false)
   const [cat, setCat] = useState('')
   const [status, setStatus] = useState('')
   const [sleeping, setSleeping] = useState(false)
@@ -248,9 +310,11 @@ function Dressing() {
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
         <Btn variant="primary" onClick={() => setImporting(true)}><Upload size={14} /> Importer Markdown</Btn>
+        <Btn onClick={() => setStyling(true)} disabled={!w.pieces.length}><Upload size={14} /> Formules et style</Btn>
         <Btn onClick={exportYaml} disabled={!w.pieces.length}><Download size={14} /> Exporter YAML</Btn>
       </div>
       <ImportModal open={importing} onClose={() => setImporting(false)} />
+      <StyleModal open={styling} onClose={() => setStyling(false)} />
       <div className="flex flex-wrap items-center gap-2">
         <select aria-label="Catégorie" className={`${inputCls} !w-auto`} value={cat} onChange={(e) => setCat(e.target.value)}>
           <option value="">Toutes les catégories</option>{CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}

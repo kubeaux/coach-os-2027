@@ -2,6 +2,7 @@
 // Sert /dist (production) + API /api/* + fichiers /uploads/*.
 import express from 'express'
 import os from 'node:os'
+import { parse as parseYaml } from 'yaml'
 import multer from 'multer'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -415,6 +416,22 @@ app.get('/api/wardrobe/inventory', (_req, res) => {
     res.set('Cache-Control', 'no-store').json({ found: true, text: fs.readFileSync(path.join(DATA_DIR, 'imports', 'inventaire-garde-robe.md'), 'utf8') })
   } catch {
     res.json({ found: false })
+  }
+})
+
+// Formules et corrections de style, dans le même dossier local que la base.
+app.get('/api/wardrobe/style', (_req, res) => {
+  res.set('Cache-Control', 'no-store')
+  let text
+  try {
+    text = fs.readFileSync(path.join(DATA_DIR, 'wardrobe-style.yaml'), 'utf8')
+  } catch {
+    return res.json({ found: false })
+  }
+  try {
+    res.json({ found: true, data: parseYaml(text) })
+  } catch (e) {
+    res.status(400).json({ error: `wardrobe-style.yaml illisible, ligne ${e.linePos?.[0]?.line ?? '?'} : vérifie l’indentation.` })
   }
 })
 

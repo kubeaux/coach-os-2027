@@ -106,6 +106,10 @@
     "pieces": [],
     "wearLogs": [],
     "wishlist": [],
+    "templates": [],
+    "favorites": [],
+    "overrides": [],
+    "rejectedCombos": [],
     "settings": {
       "lat": 48.8566,
       "lon": 2.3522,

@@ -1,5 +1,6 @@
 // Lot 2 : garde-robe (règles strictes, import, export, MCP). Pièces 100 % fictives, en mémoire. Lancer : npm run verif
 import fs from 'node:fs'
+import { parse as parseYaml } from 'yaml'
 import * as core from '../mcp-dist/core.mjs'
 import { migrateCoachDb } from '../server/migrate.mjs'
 import { buildSeed } from '../server/seed.mjs'
@@ -141,6 +142,107 @@ const SAMPLE = `# Inventaire
   const yaml = core.toYaml({ ...merged.wardrobe, note: 'guillemets " : # - [x]\nligne' })
   fs.writeFileSync('node_modules/.cache/wardrobe-test.yaml', yaml)
   check('export YAML : sections présentes, chaînes entre guillemets', [['pieces:', 'wearLogs: []', 'wishlist:', 'settings:'].every((k) => yaml.includes(k)), yaml.includes('- id: "'), yaml.includes('note: "guillemets \\" : # - [x]\\nligne"')], [true, true, true])
+}
+
+console.log('— Style V2 : silhouette, couches, saison, couleurs')
+{
+  const p = (id, categorie, nom, extra = {}) => piece(id, categorie, { nom, ...extra })
+  const chemise = p('chemise', 'haut', 'Chemise test blanche', { chaleur: 3 })
+  const jean = p('jean', 'bas', 'Jean test ample')
+  const moc = p('moc', 'chaussures', 'Mocassins test')
+  const dad = p('dad', 'chaussures', 'Baskets dad test')
+  const all = (r) => r.outfits.flatMap((o) => o.pieces.map((x) => x.id))
+  const jogging = p('jog', 'bas', 'Jogging test', { contextesAutorises: ['sortie', 'salle'] })
+  check('sport pur : bloqué en sortie même si ses contextes le permettent, gardé à la salle', [propose(make([chemise, jogging, moc]), day(['sortie'])).outfits.length, propose(make([chemise, jogging, moc].map((x) => ({ ...x, contextesAutorises: ['sortie', 'salle'] }))), day(['salle'])).outfits.length], [0, 1])
+  const long = p('manteau', 'couche', 'Manteau test long', { chaleur: 5 })
+  const street = propose(make([chemise, jean, dad, long]), day(['sortie']))
+  check('street/sport jamais sous un manteau long structuré', [street.outfits.some((o) => o.pieces.some((x) => x.id === 'manteau')), propose(make([chemise, jean, moc, long]), day(['sortie'])).outfits.some((o) => o.pieces.some((x) => x.id === 'manteau'))], [false, true])
+  const blouson = p('blouson', 'couche', 'Blouson test boxy', { registre: 'workwear', chaleur: 3 })
+  const pince = p('pince', 'bas', 'Pantalon test à pinces')
+  const hl = propose(make([chemise, p('tee', 'haut', 'T-shirt test'), blouson, pince, jean, moc]), day(['sortie']))
+  check('high-low autorisé et en tête : blouson boxy + chemise + pantalon à pinces + mocassins', [hl.outfits[0].pieces.map((x) => x.id), hl.outfits[0].raison.startsWith('High-low maîtrisé'), hl.outfits[0].score > hl.outfits[1].score], [['chemise', 'blouson', 'pince', 'moc'], true, true])
+  const hoodie = p('hoodie', 'couche', 'Sweat test zippé', { role: 'midlayer', niveauCouche: 2 })
+  const layered = propose(make([chemise, hoodie, blouson, pince, moc]), day(['sortie'])).outfits
+  check('avec un sweat dans la tenue, plus d’étiquette high-low', layered.filter((o) => o.pieces.some((x) => x.id === 'hoodie')).map((o) => o.raison.startsWith('High-low')).includes(true), false)
+  const under = p('sous', 'haut', 'Tee test de dessous', { role: 'sous_couche' })
+  const hidden = propose(make([under, jean, moc]), day(['sortie']))
+  const peek = propose(make([p('pull', 'haut', 'Pull test', { chaleur: 3 }), under, jean, moc]), day(['sortie']))
+  check('sous-couche : jamais un haut visible, ajoutée sous un pull', [hidden.outfits.length, peek.outfits[0].pieces.map((x) => x.id), /qui dépasse/.test(peek.outfits[0].raison)], [0, ['pull', 'jean', 'moc', 'sous'], true])
+  const big = p('zip', 'couche', 'Sweat test oversize', { role: 'midlayer', coupe: 'oversize', registre: 'casual_propre' })
+  const stacked = (coupe) => propose(make([chemise, big, p('ext', 'couche', 'Veste test', { coupe }), jean, moc]), day(['sortie'], { ressentieMin: 5 })).outfits.some((o) => ['zip', 'ext'].every((id) => o.pieces.some((x) => x.id === id)))
+  check('couche intermédiaire oversize sous une coupe courte, ajustée ou droite : bloquée', [stacked('boxy_court'), stacked('ajuste'), stacked('droit'), stacked('long_structure')], [false, false, false, true])
+  const summer = p('polo', 'haut', 'Polo test manches courtes', { chaleur: 3 })
+  const veste = p('veste', 'couche', 'Veste test', { chaleur: 4 })
+  check('pièce d’été : pas de haut principal sous 12 °C', [propose(make([summer, veste, jean, moc]), day(['sortie'], { ressentieMin: 5 })).outfits.length, propose(make([summer, veste, jean, moc]), day(['sortie'], { ressentieMin: 15 })).outfits.length > 0], [0, true])
+  const red = [p('r1', 'haut', 'Haut test rouge', { couleurDominante: 'rouge', chaleur: 3 }), p('r2', 'bas', 'Bas test', { estAccent: true }), jean, moc]
+  check('une seule pièce accent par tenue', propose(make(red), day(['sortie'])).outfits.every((o) => !['r1', 'r2'].every((id) => o.pieces.some((x) => x.id === id))), true)
+  const suit = [p('v', 'couche', 'Veste test ensemble', { lieA: 's', estAccent: true }), p('b', 'bas', 'Pantalon test ensemble', { lieA: 's', estAccent: true }), chemise, moc]
+  check('un ensemble accent compte une fois', all(propose(make(suit), day(['sortie']))).includes('v'), true)
+  const coat = p('parka', 'couche', 'Parka test', { chaleur: 5 })
+  const cold = propose(make([p('pull', 'haut', 'Pull test', { chaleur: 3 }), p('zipmid', 'couche', 'Sweat test zippé', { role: 'midlayer', niveauCouche: 2 }), coat, jean, moc]), day(['sortie'], { ressentieMin: 5 }))
+  check('manteau chaud et pull : pas de 3e couche zippée', [cold.outfits.length > 0, cold.outfits.some((o) => ['zipmid', 'parka'].every((id) => o.pieces.some((x) => x.id === id)))], [true, false])
+  const parsed = core.parseInventory('## Bas\n- Jogging test gris\n- Ensemble de sport test\n- Short test\n## Hauts\n- Chemise test manches courtes').pieces
+  check('import : joggings en sport pur à la salle, pièces d’été marquées', parsed.map((x) => [x.registre ?? '', x.contextesAutorises.join(), x.saison ?? '']), [['sport_pur', 'salle', ''], ['sport_pur', 'salle', ''], ['', 'florent,sortie,contenu,salle', 'ete'], ['', 'bureau,florent,sortie,contenu', 'ete']])
+}
+
+console.log('— Formules, favoris, fichier de style et rejet')
+{
+  const p = (id, categorie, nom, extra = {}) => piece(id, categorie, { nom, ...extra })
+  const pieces = [p('h1', 'haut', 'Haut alpha'), p('h2', 'haut', 'Haut beta'), p('h3', 'haut', 'Chemise gamma'), p('b1', 'bas', 'Bas delta'), p('b2', 'bas', 'Jean epsilon'), p('s1', 'chaussures', 'Chaussure zeta'), p('s2', 'chaussures', 'Chaussure eta'), p('ceinture', 'accessoire', 'Ceinture test')]
+  const style = core.parseStyle(parseYaml(`
+overrides:
+  - piece: Bas
+    registre: tailoring
+  - piece: Bas delta
+    coupe: ample
+    saison: hiver
+  - piece: introuvable
+    role: chapeau
+templates:
+  - nom: Formule test
+    contextes: [sortie]
+    detailStyle: Chemise sortie
+    slots:
+      - { role: haut, motsCles: [chemise] }
+      - { role: bas, registres: [tailoring] }
+      - { role: chaussures, motsCles: [zeta] }
+      - { role: accessoire, motsCles: [ceinture], optionnel: true }
+  - nom: Incomplète
+favorites:
+  - nom: Favori test
+    pieces: [Haut beta, Jean epsilon, Chaussure eta]
+`))
+  check('YAML lu : erreurs signalées, le reste gardé', [style.overrides.length, style.templates.length, style.favorites.length, style.errors.length], [3, 1, 1, 2])
+  const base = make(pieces).wardrobe
+  const { wardrobe, matches } = core.applyStyle(base, style)
+  const bas = wardrobe.pieces.find((x) => x.id === 'b1')
+  check('corrections : sous-chaîne puis nom exact ; la base d’origine est intacte', [bas.registre, bas.coupe, bas.saison, base.pieces.find((x) => x.id === 'b1').registre, matches.find((m) => m.piece === 'introuvable').noms], ['tailoring', 'ample', 'hiver', undefined, []])
+  const db = make(wardrobe.pieces, { templates: wardrobe.templates, favorites: wardrobe.favorites, overrides: wardrobe.overrides })
+  const r = propose(db, day(['sortie'], { ressentieMin: 20 }))
+  check('favori puis formule en tête, avec leur détail', [r.outfits[0].formule, r.outfits[0].pieces.map((x) => x.id), r.outfits[1].formule, r.outfits[1].pieces.map((x) => x.id), r.outfits[1].raison.endsWith('Chemise sortie')], ['Favori test', ['h2', 'b2', 's2'], 'Formule test', ['h3', 'b1', 's1', 'ceinture'], true])
+  const worn = make(wardrobe.pieces, { favorites: wardrobe.favorites, wearLogs: [{ date: addDays(today, -2), outfitId: 'x', pieceIds: ['h2', 'b2', 's2'], groupes: ['amis'], retours: [], note: '' }] })
+  const again = propose(worn, day(['sortie'], { ressentieMin: 20 })).outfits[0]
+  check('favori porté récemment : une variante d’une pièce', [again.formule, ['h2', 'b2', 's2'].filter((id) => again.pieces.some((x) => x.id === id)).length], ['Favori test (variante)', 2])
+  const formulaOnly = make(wardrobe.pieces, { templates: wardrobe.templates })
+  const lead = (db) => propose(db, day(['sortie'], { ressentieMin: 20 })).outfits[0]
+  const before = lead(formulaOnly)
+  const wornFormula = make(wardrobe.pieces, { templates: wardrobe.templates, wearLogs: [{ date: addDays(today, -1), outfitId: before.id, pieceIds: before.pieces.map((x) => x.id), groupes: ['amis'], retours: [], note: '' }] })
+  check('formule portée hier en sortie : elle ne revient pas en A', [before.formule, lead(wornFormula).id === before.id], ['Formule test', false])
+  const four = [p('h', 'haut', 'Haut n', { couleurDominante: 'noir' }), p('v', 'couche', 'Veste n', { couleurDominante: 'marron' }), p('b', 'bas', 'Bas n', { couleurDominante: 'bleu marine' }), p('c', 'chaussures', 'Chaussure n', { couleurDominante: 'gris' })]
+  const tpl = [{ nom: 'F', contextes: [], detailStyle: '', slots: ['haut', 'couche_ext', 'bas', 'chaussures'].map((role) => ({ role })) }]
+  const named = (list) => lead(make(list, { templates: tpl })).formule ?? null
+  check('4 neutres : la formule perd sa priorité', [named(four), named(four.map((x) => (x.id === 'c' ? { ...x, couleurDominante: 'noir' } : x)))], [null, 'F'])
+  const colored = make([p('a', 'haut', 'Haut a', { couleurDominante: 'bordeaux', chaleur: 3 }), p('b', 'bas', 'Bas b', { couleurDominante: 'gris fonce' }), p('c', 'chaussures', 'Chaussure c', { couleurDominante: 'noir' })])
+  check('justification : les vraies couleurs', lead(colored).raison, 'Casual propre · bordeaux sur gris foncé et noir · sans couche')
+  check('polo : pièce d’été sauf manches longues', [core.styleOf(p('x', 'haut', 'Polo test')).saison, core.styleOf(p('y', 'haut', 'Polo test manches longues')).saison], ['ete', 'toutes'])
+  const first = r.outfits[0]
+  const rejected = { ...db, wardrobe: core.rejectOutfit(db.wardrobe, first, today, 'association') }
+  const after = propose(rejected, day(['sortie'], { ressentieMin: 20 }))
+  const look = (o) => o.pieces.filter((x) => ['haut', 'bas', 'couche'].includes(x.categorie)).map((x) => x.id).join()
+  check('rejet 1 tap : la silhouette disparaît, même avec d’autres chaussures', [after.outfits.some((o) => look(o) === look(first)), after.outfits.length, rejected.wardrobe.rejectedCombos[0].motif], [false, 3, 'association'])
+  check('corrections appliquées aux pièces importées ensuite', core.mergeInventory(wardrobe, core.parseInventory('## Bas\n- Bas nouveau')).wardrobe.pieces.at(-1).registre, 'tailoring')
+  const migrated = migrateCoachDb({ ...buildSeed(), wardrobe: { pieces: [], wearLogs: [], wishlist: [], settings: {} } }).wardrobe
+  check('migration : nouvelles listes vides', [migrated.templates, migrated.favorites, migrated.overrides, migrated.rejectedCombos], [[], [], [], []])
 }
 
 console.log('— MCP et briefing')

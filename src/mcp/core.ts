@@ -186,7 +186,7 @@ function wardrobeForMcp(db: Db, now: string) {
     meteo: s.meteo,
     propositions: s.propositions,
     alertes: s.alertes,
-    regles: [`Pluie au-delà de ${db.wardrobe.settings.seuilPluiePct} % : chaussures et couche extérieure adaptées`, 'Répétition : 10 jours ouvrés au bureau, 21 jours en cours, 30 jours à l’image', 'Pièces à retoucher, à entretenir, à vendre ou non aimées exclues'],
+    regles: [`Pluie au-delà de ${db.wardrobe.settings.seuilPluiePct} % : chaussures et couche extérieure adaptées`, 'Répétition : 10 jours ouvrés au bureau, 21 jours en cours, 30 jours à l’image', 'Pièces à retoucher, à entretenir, à vendre ou non aimées exclues', 'Silhouette : sport pur à la salle seulement, pas de street sous un manteau long, un seul accent'],
   }
 }
 
@@ -209,7 +209,8 @@ export function quests(db: Db, now: string, days: number) {
 }
 
 // ---------- Garde-robe (vérifications) ----------
-export { feedbackFix, mergeInventory, parseInventory, propose, sortedWishlist, summarizeWeather, toYaml, workdaysBetween } from '../lib/wardrobe'
+export { applyStyle, parseStyle, styleOf } from '../lib/wardrobeStyle'
+export { feedbackFix, mergeInventory, rejectOutfit, parseInventory, propose, sortedWishlist, summarizeWeather, toYaml, workdaysBetween } from '../lib/wardrobe'
 
 // ---------- Rappels « [COS:…] » (utilisé par le pont, jamais exposé par MCP) ----------
 export { applyReminderCheck, reminderItems, reminderState } from '../lib/dayPlan'

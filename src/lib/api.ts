@@ -237,3 +237,9 @@ export async function fetchInventory(): Promise<string> {
   if (!data.found || !data.text) throw new Error('Aucun fichier data/imports/inventaire-garde-robe.md sur ce Mac : colle son contenu.')
   return data.text
 }
+export async function fetchStyle(): Promise<unknown> {
+  const data = await parse<{ found: boolean; data?: unknown } | null>(await req('/api/wardrobe/style'))
+  if (!data) throw new Error('Redémarre CoachOS pour lire wardrobe-style.yaml.')
+  if (!data.found) throw new Error('Aucun fichier data/wardrobe-style.yaml sur ce Mac.')
+  return data.data
+}
