@@ -7,6 +7,7 @@ import { fiberOf, fmt, mondayOf, uid } from '../../lib/calc'
 import { norm } from '../../lib/csv'
 import { COMMON_PLANTS, plantProteinOf, proteinSplit, supplementsOf, vegeLogOf, vegeTargets, weekPlants } from '../../lib/vege'
 import { Bar, Btn, Card, Empty, Field, NumField, inputCls } from '../../components/ui'
+import { MicroFocus } from '../../components/TransitionCards'
 
 const chip = (on: boolean) =>
   `rounded-full px-3 py-1.5 text-xs font-medium ${on ? 'bg-[#1C3426] text-[#F4F1EA] dark:bg-[#74A87F] dark:text-[#10170F]' : 'border border-[color:var(--border-soft)] hover:bg-black/5 dark:hover:bg-white/10'}`
@@ -49,6 +50,7 @@ export default function VegeView() {
 
   return (
     <div className="grid gap-4 lg:grid-cols-2">
+      <div className="lg:col-span-2"><MicroFocus /></div>
       <Card title="Légumes, fruits & fibres · aujourd’hui">
         <div className="flex items-center justify-between gap-3">
           <div>
@@ -139,6 +141,9 @@ export default function VegeView() {
           <Btn type="submit">Ajouter</Btn>
         </form>
         <p className="muted mt-2 text-xs">Chaque prise cochée rapporte 2 XP de Vitalité. Aucune dose n’est suggérée : vois cela avec un professionnel.</p>
+        <p className="mt-2 rounded-2xl border border-[color:var(--border-soft)] p-3 text-xs">
+          <b>Avant d’acheter</b>, cherche un contrôle par lot : Informed Sport ou NSF Certified for Sport. La norme européenne NF EN 17444 (bonnes pratiques de fabrication, volontaire) est un plus. Informed Choice et la Kölner Liste sont d’autres repères ; USP Verified atteste la qualité, pas l’absence de produits dopants. Classement des preuves : cadre AIS (groupes A à D). Aucun label ne garantit un risque nul.
+        </p>
       </Card>
     </div>
   )

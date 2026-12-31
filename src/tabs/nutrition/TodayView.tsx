@@ -6,9 +6,10 @@ import { patchDaily } from '../../lib/actions'
 import { deleteFile, uploadImage } from '../../lib/api'
 import { addDays, fmtLong, todayStr } from '../../lib/dates'
 import { avgWeight, dailyOf, fmt, mealTotals, nutritionOf, uid } from '../../lib/calc'
-import { SLOTS, SLOT_LABEL, buildNutritionReport, coachAdvice, compareMeals, currentSlot, isUrlReferenced, logMeal, remaining, slotOfMeal } from '../../lib/nutrition'
+import { SLOTS, SLOT_LABEL, afterCutoff, buildNutritionReport, coachAdvice, compareMeals, currentSlot, isUrlReferenced, logMeal, nowTime, remaining, slotOfMeal } from '../../lib/nutrition'
 import { dailySource, lastDays, sourcesIn } from '../../lib/recovery'
 import ScanModal from '../../components/ScanModal'
+import Guides from './Guides'
 import { MealThumb } from '../../components/RecipeVisual'
 import { Alert, Badge, Btn, Card, Empty, Field, Modal, NumField, copyText, inputCls } from '../../components/ui'
 import { DIETS, rememberDiet } from '../../lib/transition'
@@ -115,9 +116,10 @@ export default function TodayView({ date, setDate, goTab }: { date: string; setD
 
   // ----- Pied de carte -----
   const over = left.kcal < 0
-  const dinnerOpen = isToday && (fromSync || (meals.length > 0 && !meals.some((m) => slotOfMeal(m) === 'diner')))
+  const late = isToday && afterCutoff(db, date, nowTime())
+  const dinnerOpen = !late && isToday && (fromSync || (meals.length > 0 && !meals.some((m) => slotOfMeal(m) === 'diner')))
   const rest = (k: 'kcal' | 'protein' | 'carbs' | 'fat') => (known(k) ? signed(left[k]) : '—')
-  const footLabel = dinnerOpen ? 'Reste pour le dîner' : isToday ? 'Reste pour aujourd’hui' : 'Reste pour ce jour'
+  const footLabel = late ? 'Non consommé aujourd’hui' : dinnerOpen ? 'Reste pour le dîner' : isToday ? 'Reste pour aujourd’hui' : 'Reste pour ce jour'
 
   // ----- Bilan corporel -----
   const scans = [...db.bodyScans].sort((a, b) => a.date.localeCompare(b.date))
@@ -281,6 +283,8 @@ export default function TodayView({ date, setDate, goTab }: { date: string; setD
           </button>
         </section>
       </div>
+
+      <Guides date={date} />
 
       {/* ===== Repas du jour ===== */}
       <Card title={isToday ? 'Repas du jour' : `Repas du ${date.split('-').reverse().slice(0, 2).join('/')}`}>

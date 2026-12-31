@@ -1,7 +1,8 @@
 import type { Db, MealEntry, MealSlot, Recipe, WeekDay } from '../types'
-import { addDays, fmtLong, todayStr } from './dates'
+import { addDays, fmtLong, todayStr, weekdayOf } from './dates'
 import { avgWeight, dailyOf, dayTotals, fmt, nutritionOf, periodMacros, uid } from './calc'
 import { dietOfTags } from './transition'
+import { hasFlorent } from './schedule'
 
 export const SLOTS: MealSlot[] = ['petit-dej', 'dejeuner', 'collation', 'diner']
 export const SLOT_LABEL: Record<MealSlot, string> = { 'petit-dej': 'Petit-déj', dejeuner: 'Déjeuner', collation: 'Collation', diner: 'Dîner' }
@@ -110,6 +111,16 @@ export function recipeMatchesFilter(x: Recipe, f: string): boolean {
   return false
 }
 
+// ---------- Soirs de semaine : rien de tardif avant un coucher à 22 h 30 ----------
+export const isWeekday = (date: string) => weekdayOf(date) <= 5
+/** Dernière heure pour manger : avant le départ au cours, sinon 21 h 30 en semaine ; aucune le week-end. */
+export const cutoffOf = (db: Db, date: string): string | null => (hasFlorent(db, date) ? '19:30' : isWeekday(date) ? '21:30' : null)
+export const cutoffLabel = (cutoff: string) => cutoff.replace(':', ' h ')
+export const afterCutoff = (db: Db, date: string, time: string) => {
+  const c = cutoffOf(db, date)
+  return c !== null && time >= c
+}
+
 // ---------- Coach Nutrition : tout est calculé ici, sur ta machine ----------
 export interface CoachAdvice {
   headline: string
@@ -118,14 +129,15 @@ export interface CoachAdvice {
   noSuggestionReason: string | null
 }
 
-export function coachAdvice(db: Db, date: string): CoachAdvice {
-  const today = todayStr()
+export function coachAdvice(db: Db, date: string, now = nowTime(), today = todayStr()): CoachAdvice {
   const isToday = date === today
   const t = db.settings.targets
   const left = remaining(db, date)
   const n = nutritionOf(db, date)
   const totals = n.totals
   const lines: CoachAdvice['lines'] = []
+  const cutoff = cutoffOf(db, date)
+  const late = isToday && afterCutoff(db, date, now)
 
   // 1) Protéines restantes
   if (n.source === 'sync' && !n.known.protein) {
@@ -134,7 +146,9 @@ export function coachAdvice(db: Db, date: string): CoachAdvice {
     lines.push({
       id: 'protein',
       tone: 'info',
-      text: isToday ? `Encore ${fmt(left.protein, 0)} g de protéines à placer avant de dormir.` : `Protéines : ${fmt(totals.protein, 0)} g sur ${fmt(t.protein, 0)} g ce jour-là.`,
+      text: late
+        ? `Il manque ${fmt(left.protein, 0)} g de protéines, mais plus rien à ajouter après ${cutoffLabel(cutoff!)} : anticipe-les demain.`
+        : isToday ? `Encore ${fmt(left.protein, 0)} g de protéines à placer ${cutoff ? `avant ${cutoffLabel(cutoff)}` : 'dans la journée'}.` : `Protéines : ${fmt(totals.protein, 0)} g sur ${fmt(t.protein, 0)} g ce jour-là.`,
     })
   } else {
     lines.push({ id: 'protein', tone: 'ok', text: `Objectif protéines atteint : ${fmt(totals.protein, 0)} g sur ${fmt(t.protein, 0)} g.` })
@@ -178,7 +192,9 @@ export function coachAdvice(db: Db, date: string): CoachAdvice {
   let suggestion: Recipe | null = null
   let noSuggestionReason: string | null = null
   if (isToday) {
-    if (db.recipes.length === 0) {
+    if (late) {
+      noSuggestionReason = `Après ${cutoffLabel(cutoff!)}, pas de nouvelle collation : priorité au sommeil.`
+    } else if (db.recipes.length === 0) {
       noSuggestionReason = 'Ajoute des recettes au catalogue pour recevoir une idée adaptée.'
     } else if (n.source === 'sync' && !n.known.kcal) {
       noSuggestionReason = 'Calories non reçues d’Apple Santé : impossible de proposer un plat adapté.'
@@ -195,6 +211,8 @@ export function coachAdvice(db: Db, date: string): CoachAdvice {
 
   const headline = n.source === 'sync' && !n.known.kcal
     ? 'Calories non reçues d’Apple Santé pour ce jour.'
+    : late && left.kcal >= 0
+    ? `Journée bouclée à ${fmt(totals.kcal, 0)} kcal : on reprend demain, sans compenser ce soir.`
     : n.source === null
     ? isToday ? `Il te reste ${fmt(Math.max(0, left.kcal), 0)} kcal à placer aujourd’hui.` : 'Aucun repas enregistré ce jour-là.'
     : left.kcal < 0

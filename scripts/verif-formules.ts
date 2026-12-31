@@ -3,7 +3,8 @@ import type { Db, MainDiet } from '../src/types'
 import defaults from '../server/v3-defaults.json'
 import { addDays, range } from '../src/lib/dates'
 import { caseyButtLb, ffmi, leanMass, potentialRange, potentialState, progressPct, setBaselineFromAverage, validateMonth, weight7d } from '../src/lib/potential'
-import { adherence, extendPalier, gateOf, planOf, safetyOf, setMainMeal, validatePalier, vegeWeeks } from '../src/lib/transition'
+import { PLATE_FOODS, adherence, extendPalier, gateOf, microFocus, planOf, plateGuide, safetyOf, setMainMeal, validatePalier, vegeWeeks } from '../src/lib/transition'
+import { afterCutoff, coachAdvice, cutoffOf } from '../src/lib/nutrition'
 
 let failures = 0
 function check(name: string, got: unknown, expected: unknown) {
@@ -121,6 +122,37 @@ console.log('— Relevé mensuel')
   const month = validateMonth(db, '2027-01-10')
   month.daily['2027-02-04'] = { weight: 80 }
   check('correction 25 jours après : rien ne change', validateMonth(month, '2027-02-04', true).bodyPotential.monthlySnapshots, month.bodyPotential.monthlySnapshots)
+}
+
+console.log('— Lot 3. Assiette, micronutriments, soirée')
+{
+  const d0 = base()
+  const vt = d0.vegeTransition
+  const at = (validated: number, today: string) => {
+    const db = { ...d0, vegeTransition: { ...vt, validatedPaliers: validated } }
+    const g = plateGuide(db, today)
+    return [g.plan.phase, g.stage, g.others, microFocus(db, today).map((x) => x.id).join(' ')]
+  }
+  const july = '2029-07-15'
+  check('avant départ : assiette omni', at(0, addDays(vt.vegStartDate, -1)).slice(0, 3), ['avant', 'omni', null])
+  check('palier 1 : repas végés, les autres omni', at(0, vt.vegStartDate).slice(0, 3), ['transition-vege', 'vege', 'omni'])
+  check('palier non validé : on reste au palier 1 même des années après', at(0, july), ['transition-vege', 'vege', 'omni', 'ironVitC zincTarget'])
+  check('palier 2 : iode et oméga-3 en plus', at(1, july)[3], 'ironVitC zincTarget iodizedSalt omega3Algae')
+  check('stabilisation : B12, plus rien d’omni', at(3, vt.vegCompleteDate), ['stabilisation', 'vege', null, 'vitD ironVitC zincTarget iodizedSalt omega3Algae b12'])
+  check('palier végan : les autres repas restent végés ; calcium', at(4, july), ['transition-vegan', 'vegan', 'vege', 'ironVitC zincTarget iodizedSalt omega3Algae b12 calciumFortified'])
+  check('végan établi', at(6, july).slice(0, 3), ['vegan', 'vegan', null])
+  check('assiette végane : aucun produit animal', /poulet|œuf|skyr|poisson|viande|fromage|(^|[^a-zé])lait([^a-z]|$)|whey/i.test(Object.values(PLATE_FOODS.vegan).join(' ')), false)
+  check('hiver : vitamine D dès le départ', microFocus(d0, '2029-01-15')[0].id, 'vitD')
+  // 21/01/2027 : jeudi (cours) ; 22/01 : vendredi ; 23/01 : samedi.
+  const eve = { ...d0, weekTypes: {}, recipes: [], mealLibrary: [], nutritionSource: {}, settings: { ...d0.settings, targets: { kcal: 2800, protein: 145, carbs: 375, fat: 80, water: 2.5 } } } as unknown as Db
+  check('dernière heure : cours, semaine, week-end', ['2027-01-21', '2027-01-22', '2027-01-23'].map((d) => cutoffOf(eve, d)), ['19:30', '21:30', null])
+  check('avant / après la coupure', [afterCutoff(eve, '2027-01-22', '21:29'), afterCutoff(eve, '2027-01-22', '21:30'), afterCutoff(eve, '2027-01-23', '23:00')], [false, true, false])
+  const say = (date: string, now: string) => {
+    const a = coachAdvice(eve, date, now, date)
+    return [a.headline.startsWith('Journée bouclée'), a.lines[0].text.match(/(avant|après) (\d\d h \d\d)/)?.[0] ?? null]
+  }
+  check('coach un jour de cours', [say('2027-01-21', '12:00'), say('2027-01-21', '20:00')], [[false, 'avant 19 h 30'], [true, 'après 19 h 30']])
+  check('coach vendredi et samedi soir', [say('2027-01-22', '22:00'), say('2027-01-23', '22:00')], [[true, 'après 21 h 30'], [false, null]])
 }
 
 console.log(failures ? `\n${failures} échec(s)` : '\nTout est conforme.')

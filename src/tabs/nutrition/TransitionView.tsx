@@ -5,7 +5,7 @@ import type { DietType, SafetyKey } from '../../types'
 import { useDb } from '../../lib/store'
 import { fmtLong, fmtShort, todayStr } from '../../lib/dates'
 import { slotOfMeal } from '../../lib/nutrition'
-import { DIETS, MAIN_DIETS, MEALS, PHASE_LABEL, WINDOW, heatmap, legacyDays, mainMealOf, planOf, rememberDiet, safetyOf, setMainMeal, weeklyCurve } from '../../lib/transition'
+import { DIETS, MAIN_DIETS, MEALS, PHASE_LABEL, WINDOW, heatmap, legacyDays, mainMealOf, microFocus, planOf, rememberDiet, safetyOf, setMainMeal, weeklyCurve } from '../../lib/transition'
 import { AdherenceBars, B12Banner, PlanStatus } from '../../components/TransitionCards'
 import { Alert, Btn, Card, Field, NumField, inputCls } from '../../components/ui'
 
@@ -35,6 +35,7 @@ export default function TransitionView() {
   const days = heatmap(db, today)
   const curve = weeklyCurve(db, today)
   const legacy = legacyDays(db)
+  const focus = new Set(microFocus(db, today).map((x) => x.id))
   const untagged = db.meals.filter((m) => m.date === date && !m.dietType && ['dejeuner', 'diner'].includes(slotOfMeal(m) ?? ''))
   const setSafety = (patch: Partial<typeof vt.nutritionSafety>) =>
     update((d) => ({ ...d, vegeTransition: { ...d.vegeTransition, nutritionSafety: { ...d.vegeTransition.nutritionSafety, ...patch } } }))
@@ -125,7 +126,7 @@ export default function TransitionView() {
 
       <div className="lg:col-span-2">
         <Card title="Sécurité nutritionnelle">
-          <p className="muted text-xs">Repères ANSES 2025 / EFSA. Ces cases ne changent jamais tes pourcentages d’adhésion.</p>
+          <p className="muted text-xs">Repères de départ, à vérifier sur ANSES / EFSA. Ces cases ne changent jamais tes pourcentages d’adhésion.</p>
           <ul className="mt-2 grid gap-2 sm:grid-cols-2">
             {SAFETY.map((s) => {
               const since = vt.nutritionSafety[s.id]
@@ -134,6 +135,7 @@ export default function TransitionView() {
                   <label className="flex items-center gap-2 text-sm font-semibold">
                     <input type="checkbox" className="h-4 w-4 accent-emerald-600" checked={!!since} onChange={(e) => setSafety({ [s.id]: e.target.checked ? today : null })} />
                     {s.label}
+                    {focus.has(s.id) && <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[11px] font-medium">à ce palier</span>}
                     {since && <span className="muted text-xs font-normal">depuis le {fmtShort(since)}</span>}
                   </label>
                   <p className="muted mt-1 text-xs">{s.hint}</p>

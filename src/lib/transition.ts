@@ -1,5 +1,5 @@
 // Transition végé puis végane : seuls le déjeuner et le dîner comptent. Seule source des calculs (Nutrition, Statut, briefing).
-import type { Db, DietType, MainDiet, MainMealDay, MealKey, VegeTransition } from '../types'
+import type { Db, DietType, MainDiet, MainMealDay, MealKey, SafetyKey, VegeTransition } from '../types'
 import { addDays, diffDays, range } from './dates'
 import { mondayOf, nutritionOf } from './calc'
 import { slotOfMeal } from './nutrition'
@@ -244,3 +244,40 @@ export function safetyOf(db: Db, today: string) {
   }
 }
 export const B12_ALERT = 'B12 non cochée alors que tu es en végan (ou presque). Le supplément est obligatoire : vois la posologie avec ton médecin ou ton pharmacien. La spiruline et le nori ne comptent pas.'
+
+// ---------- Assiette et priorités selon le palier (suit planOf : un palier non validé n'avance pas) ----------
+export type PlateStage = 'omni' | 'vege' | 'vegan'
+export interface PlateFoods { proteines: string; feculents: string; legumes: string; laitage: string }
+const COMMON = { feculents: 'Riz ou pâtes complètes, pommes de terre, pain complet, quinoa', legumes: 'Brocoli, carottes, tomates, épinards, fruits de saison' }
+export const PLATE_FOODS: Record<PlateStage, PlateFoods> = {
+  omni: { ...COMMON, proteines: 'Poulet, œufs, skyr, poisson', laitage: 'Lait, yaourt ou skyr (sans lactose si besoin), ou équivalent végétal enrichi en calcium' },
+  vege: { ...COMMON, proteines: 'Œufs, lentilles, pois chiches, tofu, skyr', laitage: 'Lait, yaourt ou fromage (sans lactose si besoin), ou équivalent végétal enrichi en calcium' },
+  vegan: { ...COMMON, proteines: 'Tofu, tempeh, seitan, yaourt soja enrichi, lentilles + riz', laitage: 'Boisson ou yaourt soja enrichi en calcium' },
+}
+export const plateStage = (plan: Plan): PlateStage => (plan.phase === 'avant' ? 'omni' : plan.kind)
+
+export function plateGuide(db: Db, today: string) {
+  const plan = planOf(db.vegeTransition, today)
+  const stage = plateStage(plan)
+  // Ce qui reste au menu pour les repas hors objectif : rien ne bascule d'un coup.
+  const others: PlateStage | null = stage === 'omni' || plan.target >= 14 ? null : stage === 'vege' ? 'omni' : 'vege'
+  return { plan, stage, foods: PLATE_FOODS[stage], others, otherFoods: others ? PLATE_FOODS[others] : null }
+}
+
+const winter = (date: string) => [10, 11, 12, 1, 2, 3].includes(Number(date.slice(5, 7)))
+
+/** Points à surveiller maintenant et pas encore cochés. Ils s'ajoutent palier après palier. */
+export function microFocus(db: Db, today: string): { id: SafetyKey; why: string }[] {
+  const plan = planOf(db.vegeTransition, today)
+  const level = plan.phase === 'avant' ? 0 : plan.phase === 'stabilisation' ? 3 : plan.phase === 'vegan' ? 6 : plan.palier!
+  const all: { id: SafetyKey; why: string; on: boolean }[] = [
+    { id: 'vitD', why: 'Vitamine D : peu de synthèse par la peau l’hiver à Paris.', on: winter(today) },
+    { id: 'ironVitC', why: 'Fer d’origine végétale (non héminique) : associe une source de vitamine C au même repas.', on: level >= 1 },
+    { id: 'zincTarget', why: 'Zinc : légumineuses, céréales complètes, graines.', on: level >= 1 },
+    { id: 'iodizedSalt', why: 'Iode : sel iodé quand le poisson recule.', on: level >= 2 },
+    { id: 'omega3Algae', why: 'Oméga-3 EPA et DHA : huile d’algue quand le poisson recule.', on: level >= 2 },
+    { id: 'b12', why: 'Vitamine B12 : supplément obligatoire avant de passer au végan.', on: level >= 3 },
+    { id: 'calciumFortified', why: 'Calcium : boissons et yaourts végétaux enrichis quand les laitages sortent.', on: level >= 4 },
+  ]
+  return all.filter((x) => x.on && !db.vegeTransition.nutritionSafety[x.id]).map(({ id, why }) => ({ id, why }))
+}

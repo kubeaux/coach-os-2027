@@ -55,3 +55,30 @@ export function MealThumb({ photo, recipe, name, shape = 'square', size = 56 }: 
     </span>
   )
 }
+
+export const PLATE_PARTS = {
+  athlete: { label: 'Athlète (jour de séance)', legumes: 1 / 3, proteines: 1 / 3, feculents: 1 / 3 },
+  general: { label: 'Général (jour sans séance)', legumes: 1 / 2, proteines: 1 / 4, feculents: 1 / 4 },
+}
+export type PlateKind = keyof typeof PLATE_PARTS
+export const PLATE_COLORS = { legumes: '#4E7E56', proteines: '#B5465F', feculents: '#D48436', laitage: '#5B8FA8' }
+
+/** Assiette en parts, avec le laitage (ou équivalent végétal) à côté. */
+export function AthletePlate({ kind, className = '' }: { kind: PlateKind; className?: string }) {
+  const part = PLATE_PARTS[kind]
+  let from = 0
+  const slice = (share: number) => {
+    const point = (t: number) => `${70 + 62 * Math.sin(2 * Math.PI * t)} ${70 - 62 * Math.cos(2 * Math.PI * t)}`
+    const d = `M70 70 L${point(from)} A62 62 0 ${share > 0.5 ? 1 : 0} 1 ${point(from + share)} Z`
+    from += share
+    return d
+  }
+  return (
+    <svg viewBox="0 0 180 140" className={className} role="img" aria-label={`Assiette ${part.label} : légumes et fruits, protéines, féculents, plus un laitage ou son équivalent`}>
+      <circle cx="70" cy="70" r="68" fill="currentColor" opacity="0.08" />
+      {(['legumes', 'proteines', 'feculents'] as const).map((k) => <path key={k} d={slice(part[k])} fill={PLATE_COLORS[k]} />)}
+      <circle cx="158" cy="34" r="19" fill={PLATE_COLORS.laitage} />
+      <text x="158" y="39" textAnchor="middle" fontSize="13" fill="#fff">+1</text>
+    </svg>
+  )
+}

@@ -5,7 +5,7 @@ import { fmtShort, todayStr } from '../lib/dates'
 import { fmt } from '../lib/calc'
 import { potentialState } from '../lib/potential'
 import {
-  B12_ALERT, ESTABLISHED_WEEKS, PHASE_LABEL, WINDOW, adherence, cancelExtension, effectiveDates, extendPalier, gateOf, planOf, safetyOf, validatePalier, vegeWeeks,
+  B12_ALERT, ESTABLISHED_WEEKS, PHASE_LABEL, WINDOW, adherence, cancelExtension, effectiveDates, extendPalier, gateOf, microFocus, planOf, safetyOf, validatePalier, vegeWeeks,
 } from '../lib/transition'
 import { Alert, Btn, Card } from './ui'
 
@@ -13,6 +13,20 @@ import { Alert, Btn, Card } from './ui'
 export function B12Banner() {
   const { db } = useDb()
   return safetyOf(db, todayStr()).b12Alert ? <Alert tone="red"><b role="alert">{B12_ALERT}</b></Alert> : null
+}
+
+/** Ce qui devient important au palier actuel et n'est pas encore coché. */
+export function MicroFocus() {
+  const { db } = useDb()
+  const items = microFocus(db, todayStr())
+  if (!items.length) return null
+  return (
+    <Alert tone="amber">
+      <b>À surveiller à ce palier</b>
+      <ul className="mt-1 list-disc pl-4 text-sm">{items.map((x) => <li key={x.id}>{x.why}</li>)}</ul>
+      <p className="mt-1 text-xs">Coche-les dans Transition Végé › Sécurité nutritionnelle. Doses : avec un professionnel.</p>
+    </Alert>
+  )
 }
 
 export function AdherenceBars() {
