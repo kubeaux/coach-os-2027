@@ -3,6 +3,9 @@ import type { Db } from '../src/types'
 import defaults from '../server/v3-defaults.json'
 import { addDays, range } from '../src/lib/dates'
 import { xpEvents } from '../src/lib/hunter'
+import { buildBriefing } from '../src/lib/briefing'
+import { migrateCoachDb } from '../server/migrate.mjs'
+import { buildSeed } from '../server/seed.mjs'
 import * as A from '../src/lib/actingRoutine'
 import { adherence7, applyLookImport, checkAllSkin, parseLookImport, profileOf, stepsFor, toggleSkin, IMPORT_EXAMPLE } from '../src/lib/look'
 
@@ -127,6 +130,43 @@ console.log('— Skincare')
     check('objet enveloppé et valeurs null acceptés, logs signalés ignorés', [wrapped.ok, wrapped.ok && wrapped.warnings.length], [true, 1])
   }
   check('adhérence sur 7 jours', adherence7(done, addDays('2027-01-04', 2)), { morning: 1, evening: 1, spf: 1 })
+}
+
+console.log('— V3.5 : semaine interne, référence, briefing sans finances')
+{
+  const db = base()
+  check('S1 du 30/12 au 05/01, S3 jusqu’au 19/01, S4 le 20/01', ['2026-12-29', '2026-12-30', '2027-01-05', '2027-01-06', '2027-01-19', '2027-01-20'].map((d) => A.internalWeek(db, d)), [0, 1, 1, 2, 3, 4])
+  check('alexandrins optionnels puis recommandés', [A.alexandrinStatus(db, '2027-01-19').startsWith('optionnel'), A.alexandrinStatus(db, '2027-01-20')], [true, 'recommandé'])
+  check('les échéances externes ne bougent pas', ['classe-libre-1', 'resonances', 'alexandrins', 'en-scene'].map((id) => db.actingRoutine.deadlines.find((d) => d.id === id)?.start), ['2027-01-15', '2027-01-28', '2027-03-31', '2027-06-07'])
+  check('rappel Classe Libre jusqu’au 04/03', [!!A.classeLibreReminder(db, '2027-03-04'), A.classeLibreReminder(db, '2027-03-05')], [true, null])
+  const once = migrateCoachDb(db) as Db
+  const ref = once.actingRoutine.weeklyMeasures[0]
+  check('référence du 30/12 insérée', [ref.date, ref.tmpBestSec, ref.sSec, ref.zSec, ref.szRatio, ref.tmpSecTrials], ['2026-12-30', 19.92, 15.76, 22.17, 0.71, [19.92, 19.05, 17.72]])
+  check('une seule fois', (migrateCoachDb(once) as Db).actingRoutine.weeklyMeasures.length, 1)
+  const mine = base()
+  mine.actingRoutine.weeklyMeasures = [{ date: '2026-12-30', tmpSecTrials: [11], tmpBestSec: 11 }]
+  check('une saisie à cette date n’est pas écrasée', (migrateCoachDb(mine) as Db).actingRoutine.weeklyMeasures, mine.actingRoutine.weeklyMeasures)
+  const full = migrateCoachDb(buildSeed()) as Db
+  const all = buildBriefing(full, '2027-01-10')
+  const clean = buildBriefing(full, '2027-01-10', { finances: false })
+  check('briefing : section Finances retirée sur demande seulement', [all.includes('## Finances'), clean.includes('## Finances'), /RIC \d/.test(clean), all.includes('S2 (cible 6/7)')], [true, false, false, true])
+}
+
+console.log('— V3.6 : programme Cours Florent')
+{
+  const old = base()
+  old.actingRoutine.deadlines = [{ id: 'resonances', title: 'Résonances', start: '2027-01-29', end: '2027-02-05', partnerName: 'A' }]
+  old.actingRoutine.weeklyMeasures = []
+  const once = migrateCoachDb(old) as Db
+  const r = once.actingRoutine.deadlines.find((d) => d.id === 'resonances')!
+  check('date modifiée et binôme conservés, métadonnées ajoutées', [r.start, r.partnerName, r.duration, r.repertoire?.length], ['2027-01-29', 'A', '6 min au total', 6])
+  check('échéances manquantes ajoutées', once.actingRoutine.deadlines.map((d) => d.id).sort(), ['alexandrins', 'en-scene', 'mises-en-jeu', 'resonances'])
+  check('deux passages identiques', JSON.stringify(migrateCoachDb(once)), JSON.stringify(once))
+  check('19 auteurs pour En scène !', once.actingRoutine.deadlines.find((d) => d.id === 'en-scene')!.repertoire?.length, 19)
+  check('Mises en jeu passée : ni J-5 ni prochaine échéance', [A.freshness(once, '2026-12-30'), A.nextSchoolDeadline(once, '2026-12-30')?.id], [null, 'resonances'])
+  check('sans attendus : grille de Mises en jeu annoncée', [A.videoGrid(once, '2026-12-30').criteria.length, A.videoGrid(once, '2026-12-30').note.includes('à renseigner')], [6, true])
+  r.criteria = ['Écoute du binôme']
+  check('avec attendus : grille de l’échéance', A.videoGrid(once, '2026-12-30').criteria, [{ id: 'resonances:Écoute du binôme', label: 'Écoute du binôme' }])
 }
 
 console.log(failures ? `\n${failures} échec(s)` : '\nTout est conforme (V3.4).')

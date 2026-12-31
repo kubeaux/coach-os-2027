@@ -11,11 +11,13 @@ import { GIRTHS, bfError, currentGirths, girthTarget, potentialState, waistAndRa
 import { ATTRIBUTES, attributeScores, dayReadiness, jarvis, levelFromXp, streak, totalXp, xpEvents } from './hunter'
 import { proteinSplit, supplementsOf, vegeLogOf, vegeTargets, weekPlants } from './vege'
 import { B12_ALERT, ESTABLISHED_WEEKS, PHASE_LABEL, adherence, gateOf, planOf, proteinHold, safetyOf, vegeWeeks } from './transition'
-import { FORMATS, WEEK_TARGET, coachAlerts, dominantFormat, doneThisWeek, freshness, lastWith, meanEffort, mechanicalSignal, nextDeadline, orlAlert, pendingPassage, validatedDays } from './actingRoutine'
+import { FORMATS, WEEK_TARGET, coachAlerts, dominantFormat, doneThisWeek, freshness, lastWith, meanEffort, mechanicalSignal, nextDeadline, orlAlert, pendingPassage, validatedDays, alexandrinStatus, classeLibreReminder, weekLabel } from './actingRoutine'
 import { adherence7, maintenanceItems, profileOf } from './look'
-import { buildCheckin } from '../tabs/ReportTab'
+import { buildCheckin } from './checkin'
 
-export function buildBriefing(db: Db, today: string): string {
+/** `finances: false` (serveur MCP, fichier partagé) : ni section Finances, ni rien du pilier finances. */
+export function buildBriefing(db: Db, today: string, { finances = true }: { finances?: boolean } = {}): string {
+  const shown = <T extends { pillar?: string }>(list: T[]) => (finances ? list : list.filter((x) => x.pillar !== 'finances'))
   const L: string[] = [`# Briefing complet CoachOS — ${fmtFull(today)}`, '']
   const week = range(addDays(today, -6), today)
   const soon = addDays(today, 60)
@@ -25,7 +27,7 @@ export function buildBriefing(db: Db, today: string): string {
   const attrs = attributeScores(events)
   L.push('## Niveau, XP et rangs')
   L.push(`- Niveau ${level} · ${totalXp(events)} XP · série de ${streak(events, today)} jour(s) · rang global ${globalRank(db, today).rank ?? 'non évalué'}`)
-  L.push(`- Attributs (XP) : ${ATTRIBUTES.map((a) => `${a.code} ${attrs[a.id].xp}`).join(', ')}`)
+  L.push(`- Attributs (XP) : ${ATTRIBUTES.filter((a) => finances || a.id !== 'ric').map((a) => `${a.code} ${attrs[a.id].xp}`).join(', ')}`)
   for (const t of TESTS) {
     const s = testStatus(db, t, today)
     if (s.rank) L.push(`- ${t.label} : rang ${s.rank} (${fmtFull(s.current!.date)})${s.next ? `, pour ${s.next.rank} : ${s.next.text}` : ''}`)
@@ -106,12 +108,12 @@ export function buildBriefing(db: Db, today: string): string {
 
   L.push('## Quêtes et tâches (7 derniers jours)')
   const score = dayScore(db, today)
-  const top = [...db.tasks.filter((t) => t.top3 === today).map((t) => `${t.title}${t.done ? ' (fait)' : ''}`), ...db.quests.filter((q) => q.top3 === today).map((q) => `${q.title}${isChecked(db, q, today) ? ' (fait)' : ''}`)]
+  const top = [...shown(db.tasks).filter((t) => t.top3 === today).map((t) => `${t.title}${t.done ? ' (fait)' : ''}`), ...shown(db.quests).filter((q) => q.top3 === today).map((q) => `${q.title}${isChecked(db, q, today) ? ' (fait)' : ''}`)]
   L.push(`- Score du jour : ${score === null ? 'non calculé' : `${score} %`} · Top 3 : ${top.join(', ') || 'non choisi'}`)
   L.push(`- Cycle : ${quarterBadge(currentQuarter(today))}${(db.quarters[currentQuarter(today).key]?.goals ?? []).map((g) => ` · ${g.title}${g.done ? ' (atteint)' : ''}`).join('')}`)
   const round = currentRound(db, today)
   if (round && db.studies.some((s) => s.title.includes('Classe Libre'))) L.push(`- Classe Libre ${round.title} : ${countdown(today, roundDate(db, round.n))} · prochaine action : ${nextAction(db, round.n)}`)
-  for (const q of db.quests.filter((x) => x.status !== 'archived' && (x.freq ? true : x.active))) {
+  for (const q of shown(db.quests).filter((x) => x.status !== 'archived' && (x.freq ? true : x.active))) {
     const upcoming = upcomingStart(q, today)
     if (upcoming) continue
     if (q.status === 'paused') {
@@ -125,9 +127,9 @@ export function buildBriefing(db: Db, today: string): string {
       L.push(`- ${q.title} : ${done} faite(s), ${due.length - done} manquée(s)${q.freq ? ` · série ${habitStreak(db, q, today)}` : ''}`)
     }
   }
-  L.push(`- Tâches terminées : ${db.tasks.filter((t) => t.done && (t.doneAt ?? '') >= week[0]).map((t) => t.title).join(', ') || 'aucune'}`)
-  L.push(`- Tâches en retard : ${db.tasks.filter((t) => !t.done && t.dueDate && t.dueDate < today).map((t) => `${t.title} (${fmtFull(t.dueDate!)})`).join(', ') || 'aucune'}`)
-  for (const g of db.goals2027) {
+  L.push(`- Tâches terminées : ${shown(db.tasks).filter((t) => t.done && (t.doneAt ?? '') >= week[0]).map((t) => t.title).join(', ') || 'aucune'}`)
+  L.push(`- Tâches en retard : ${shown(db.tasks).filter((t) => !t.done && t.dueDate && t.dueDate < today).map((t) => `${t.title} (${fmtFull(t.dueDate!)})`).join(', ') || 'aucune'}`)
+  for (const g of shown(db.goals2027).filter((x) => finances || x.auto !== 'savings')) {
     const steps = g.steps ?? []
     L.push(`- Objectif « ${g.title} » : ${steps.length ? `${steps.filter((s) => s.done).length}/${steps.length} étapes` : `${goalValue(db, g) === null ? '—' : fmt(goalValue(db, g)!, 1)}/${fmt(g.target, 1)} ${g.unit}${g.auto === 'savings' && classeLibreFunds(db).unknown ? ' (budget moto inconnu)' : ''}`}`)
   }
@@ -142,6 +144,9 @@ export function buildBriefing(db: Db, today: string): string {
   const fresh = freshness(db, today)
   const next = nextDeadline(db, today)
   L.push('## Acting & Voix (7 jours)')
+  L.push(`- Semaine interne d’entraînement : ${weekLabel(db, today)} · alexandrins : ${alexandrinStatus(db, today)}`)
+  const reminder = classeLibreReminder(db, today)
+  if (reminder) L.push(`- ${reminder}`)
   L.push(`- Régularité : ${validatedDays(db, today)}/7 jours (cible ${WEEK_TARGET}/7) · format dominant : ${format ? FORMATS[format].name : '—'} · effort vocal moyen : ${effort === null ? '—' : `${fmt(effort, 1)}/10`}`)
   L.push(`- Dernier TMP : ${tmp ? `${fmt(tmp.tmpBestSec, 1)} s (${fmtFull(tmp.date)})` : '—'} · s/z : ${sz ? fmt(sz.szRatio, 2) : '—'}`)
   L.push(`- Variations P4 : ${weekLogs.filter((l) => l.variationP4?.trim()).length}${mechanicalSignal(db) ? ' — ⚠️ signal de mécanique (3 identiques)' : ''}`)
@@ -168,14 +173,17 @@ export function buildBriefing(db: Db, today: string): string {
   ].sort((a, b) => a.d.localeCompare(b.d))
   L.push(...(due.length ? due.map((x) => `- ${fmtFull(x.d)} : ${x.t}`) : ['- Aucune échéance datée.']), '')
 
-  const fin = db.finances
-  const month = fin.transactions.filter((t) => t.date.startsWith(today.slice(0, 7)))
-  const sum = (type: string) => month.filter((t) => t.type === type).reduce((a, t) => a + t.amount, 0)
-  const safe = fin.accounts.filter((a) => !a.risky).reduce((a, x) => a + x.amount, 0)
-  L.push('## Finances')
-  L.push(`- Épargne : ${fmt(fin.accounts.reduce((a, x) => a + x.amount, 0), 0)} € dont ${fmt(safe, 0)} € sans risque${fin.savingsGoal ? ` (objectif ${fmt(fin.savingsGoal, 0)} €)` : ''}`)
-  L.push(`- Ce mois : revenus ${fmt(sum('revenu'), 0)} €, dépenses ${fmt(sum('depense'), 0)} €, mis de côté ${fmt(sum('epargne'), 0)} €`)
-  L.push(`- Jours sans dépense inutile ce mois : ${Object.keys(fin.noSpendDays).filter((d) => d.startsWith(today.slice(0, 7))).length}`, '')
+  if (finances) {
+    const fin = db.finances
+    const month = fin.transactions.filter((t) => t.date.startsWith(today.slice(0, 7)))
+    const sum = (type: string) => month.filter((t) => t.type === type).reduce((a, t) => a + t.amount, 0)
+    const safe = fin.accounts.filter((a) => !a.risky).reduce((a, x) => a + x.amount, 0)
+    L.push('## Finances')
+    L.push(`- Épargne : ${fmt(fin.accounts.reduce((a, x) => a + x.amount, 0), 0)} € dont ${fmt(safe, 0)} € sans risque${fin.savingsGoal ? ` (objectif ${fmt(fin.savingsGoal, 0)} €)` : ''}`)
+    L.push(`- Ce mois : revenus ${fmt(sum('revenu'), 0)} €, dépenses ${fmt(sum('depense'), 0)} €, mis de côté ${fmt(sum('epargne'), 0)} €`)
+    L.push(`- Jours sans dépense inutile ce mois : ${Object.keys(fin.noSpendDays).filter((d) => d.startsWith(today.slice(0, 7))).length}`, '')
+
+  }
 
   L.push('---', '', buildCheckin(db, today))
   return L.join('\n')

@@ -1,3 +1,4 @@
+import { METHOD_LABEL } from '../lib/checkin'
 import { useState } from 'react'
 import type { ScanMethod } from '../types'
 import { useDb } from '../lib/store'
@@ -5,7 +6,6 @@ import { todayStr } from '../lib/dates'
 import { uid } from '../lib/calc'
 import { Btn, Field, Modal, NumField, inputCls } from './ui'
 
-export const METHOD_LABEL: Record<ScanMethod, string> = { balance: 'Balance impédancemètre', pince: 'Pince', dexa: 'DEXA', estime: 'Estimé' }
 
 export default function ScanModal({ onClose }: { onClose: () => void }) {
   const { update } = useDb()

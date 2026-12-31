@@ -9,6 +9,7 @@ import crypto from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { buildSeed } from './server/seed.mjs'
+import { isPlainObj, migrateCoachDb } from './server/migrate.mjs'
 import { applyStepSource, localDateStr, mergeAppleHealthDays, normalizeShortcutPayload, parseAppleHealthFile } from './apple-health-importer.mjs'
 import { createRemindersBridge } from './apple-reminders-bridge.mjs'
 import { mapPlanner, planImages, readPlanner } from './planner-import.mjs'
@@ -71,7 +72,11 @@ let backupTimer
 /** Copie peu après la dernière écriture (et non à chaque clic). */
 function scheduleBackup() {
   clearTimeout(backupTimer)
-  backupTimer = setTimeout(backupDb, 5000)
+  backupTimer = setTimeout(() => {
+    backupDb()
+    // exports/coachos-live.md suit la base ; un échec n'affecte jamais l'enregistrement.
+    execFile(process.execPath, [path.join(ROOT, 'exports', 'update-live-briefing.mjs')], (e) => e && console.warn(`Briefing live non mis à jour : ${e.message}`))
+  }, 5000)
   backupTimer.unref()
 }
 
@@ -88,61 +93,6 @@ function writeDbAtomic(obj) {
   }
   fs.renameSync(tmp, DB_FILE)
   scheduleBackup()
-}
-
-// ---------- Migration non destructive V1 -> V2 -> V3 ----------
-// Préserve 100 % des champs existants ; ajoute uniquement les clés V2 et V3 manquantes avec des valeurs par défaut sûres
-// (vides : aucune donnée physiologique n'est inventée). Ne modifie jamais l'objet reçu et n'écrit rien sur le disque.
-const WEEK_DAYS = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim']
-const isPlainObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
-const isMissingVal = (v) => v === undefined || v === null
-// Valeurs de départ V3, partagées avec le frontend (normalizeDb) : toutes vides.
-const V3_DEFAULTS = JSON.parse(fs.readFileSync(path.join(ROOT, 'server', 'v3-defaults.json'), 'utf8'))
-
-export function migrateCoachDb(raw) {
-  if (!isPlainObj(raw)) return raw
-  const out = { ...raw }
-  const fill = (key, make) => {
-    if (isMissingVal(out[key])) out[key] = make()
-  }
-  // checkins : { 'AAAA-MM-JJ': { date, restingHr?, hrv?, stress?, morningEnergy?, perceivedLoad?, battery?, mood?, notes?, source } }
-  fill('checkins', () => ({}))
-  // soreness : { epaules?: { status: 'ok'|'tension'|'douleur', date, note? }, … } — zone absente = jamais renseignée
-  fill('soreness', () => ({}))
-  // bodyScans : [{ id, date, bodyFatPct?, leanMassKg?, source: 'saisi'|'estime'|'importe' }]
-  fill('bodyScans', () => [])
-  // recipes : [{ id, name, photoUrl, kcal, protein, carbs, fat, prepMinutes, tags, ingredients }]
-  fill('recipes', () => [])
-  fill('weeklyMenu', () => ({ days: Object.fromEntries(WEEK_DAYS.map((d) => [d, []])) }))
-  if (isPlainObj(out.weeklyMenu)) {
-    const days = isPlainObj(out.weeklyMenu.days) ? { ...out.weeklyMenu.days } : {}
-    for (const d of WEEK_DAYS) if (isMissingVal(days[d])) days[d] = []
-    out.weeklyMenu = { ...out.weeklyMenu, days }
-  }
-  // milestones : [{ id, title, targetDate, startDate, category, progressPct }]
-  fill('milestones', () => [])
-  fill('coachNotes', () => ({}))
-  // appleHealthImports : journal des derniers imports Apple Santé
-  fill('appleHealthImports', () => [])
-  if (isPlainObj(out.coachNotes)) {
-    const c = { ...out.coachNotes }
-    if (isMissingVal(c.nutritionNote)) c.nutritionNote = ''
-    if (isMissingVal(c.nutritionNoteUpdatedAt)) c.nutritionNoteUpdatedAt = null
-    if (isMissingVal(c.weeklyNote)) c.weeklyNote = ''
-    if (isMissingVal(c.weeklyNoteUpdatedAt)) c.weeklyNoteUpdatedAt = null
-    out.coachNotes = c
-  }
-  // V3 « Système Unifié » : clé absente = valeur vide ; objet existant = seules ses sous-clés manquantes sont ajoutées.
-  for (const [key, empty] of Object.entries(V3_DEFAULTS)) {
-    fill(key, () => structuredClone(empty))
-    if (!isPlainObj(empty) || !isPlainObj(out[key])) continue
-    const current = { ...out[key] }
-    for (const [sub, value] of Object.entries(empty)) if (current[sub] === undefined) current[sub] = structuredClone(value)
-    out[key] = current
-  }
-  // La transition végé se calcule désormais sur 28 jours glissants (l'ancien réglage 14/30 est remplacé).
-  if (isPlainObj(out.vegeTransition) && out.vegeTransition.windowDays !== 28) out.vegeTransition = { ...out.vegeTransition, windowDays: 28 }
-  return out
 }
 
 if (!fs.existsSync(DB_FILE)) {

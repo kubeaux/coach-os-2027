@@ -543,6 +543,8 @@ export interface ActingLab {
   dossier: Record<string, PieceData>
   /** Numéro de tour → date de passage confirmée. */
   rounds: Record<string, string>
+  cartesBlanches?: { id: string; title: string; date: string; status: 'idee' | 'en-cours' | 'fait' }[]
+  cultureBacklog?: { films: string[]; books: string[]; resources: string[] }
 }
 export interface ContentItem {
   id: string
@@ -659,10 +661,29 @@ export interface VoiceMeasure {
   szRatio?: number
   dictationErrors?: number
   wordsPerMin?: number
-  videoScores?: Partial<Record<VideoCriterion, number>>
+  /** Clés de la grille générale, ou « idÉchéance:critère » pour une grille officielle. */
+  videoScores?: Partial<Record<VideoCriterion, number>> & Record<string, number | undefined>
   ratedByPeer?: boolean
+  notes?: string
 }
-export interface ActingDeadline { id: string; title: string; start: string; end: string }
+export interface ActingDeadline {
+  id: string
+  title: string
+  start: string
+  end: string
+  format?: string
+  duration?: string
+  constraints?: string
+  /** Attendus officiels ; vide tant qu'ils n'ont pas été collés. */
+  criteria?: string[]
+  repertoire?: string[]
+  partnerName?: string
+  chosenPiece?: string
+  resonanceIdea?: string
+  soundCueReady?: boolean
+  choraleNotes?: string
+  replicaPartner?: string
+}
 export interface ActingRoutine {
   activeTexts: { id: string; title: string; active: boolean }[]
   logs: Record<string, ActingLog>
@@ -670,6 +691,8 @@ export interface ActingRoutine {
   deadlines: ActingDeadline[]
   alerts: { hoarseSinceDate?: string | null; partnerMeisnerDoneDates: string[]; weirdVersionWeekDates: string[] }
   strawOwned: boolean
+  /** Début de l'entraînement : la semaine interne S1, S2… en découle (indépendante des échéances). */
+  trainingStartDate: string
 }
 
 export interface PlanItem { id: string; text: string; done: boolean }

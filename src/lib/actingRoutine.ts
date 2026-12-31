@@ -1,5 +1,5 @@
 // Routine d'acting : fiches, formats, validation, garde-fous et indicateurs. Fonctions pures.
-import type { ActingFormat, ActingLog, ActingRoutine, Db, VoiceMeasure } from '../types'
+import type { ActingFormat, ActingLog, ActingRoutine, Db, VoiceMeasure, VideoCriterion } from '../types'
 import { addDays, diffDays, range, weekdayOf } from './dates'
 import { mondayOfDay } from './habits'
 import { hasFlorent, weekType } from './schedule'
@@ -26,7 +26,7 @@ export const EXERCISES: Exercise[] = [
   x('V4', 'Voix', 'Voyelles adressées 1 m / 4 m / 10 m', 120, 'Projeter par l’adresse, pas par la force (2e cercle, Rodenburg).', 'Envoie chaque voyelle à une cible réelle, de plus en plus loin.', 'Choisis des cibles différentes.', 'Crier pour atteindre la distance.'),
   x('A1', 'Articulation', 'Lèvres et langue « pa-ta-ka »', 60, 'Précision des consonnes.', '« pa-ta-ka » lent, puis plus rapide tant que c’est net.', 'Change la syllabe accentuée.', 'La vitesse avant la netteté.'),
   x('A2', 'Articulation', 'Virelangues', 120, 'Articuler avec une intention.', 'Lent, puis vitesse réelle, puis avec une intention.', 'Tire un virelangue au hasard.', 'Réciter en mode automatique.'),
-  x('A3', 'Articulation', 'Finales, « e » muet, liaisons', 120, 'Tenir la fin des mots.', 'Lis un passage en soignant finales et liaisons. Dès S9 : 5 vers d’alexandrins (césure 6+6, diérèse).', 'Change de passage chaque semaine.', 'Sur-articuler jusqu’à perdre le sens.', 'Alexandrins'),
+  x('A3', 'Articulation', 'Finales, « e » muet, liaisons', 120, 'Tenir la fin des mots.', 'Lis un passage en soignant finales et liaisons. 5 vers d’alexandrins (césure 6+6, diérèse), facultatifs jusqu’en S3.', 'Change de passage chaque semaine.', 'Sur-articuler jusqu’à perdre le sens.', 'Alexandrins'),
   x('A4', 'Articulation', 'Articuler la pensée', 120, 'Faire entendre l’idée (d’après Cicely Berry).', 'Une phrase : un verbe d’action, un mot en relief.', 'Déplace le mot en relief.', 'Appuyer tous les mots.'),
   x('P1', 'Jeu / Surprise', 'Contraintes aléatoires', 180, 'Casser les habitudes de jeu.', 'Tire les trois dés et joue ton texte avec.', 'Le tirage décide, pas toi.', 'Relancer jusqu’à un tirage confortable.'),
   x('P2', 'Jeu / Surprise', 'Observation Meisner solo', 60, 'Regarder avant d’interpréter.', '3 comportements précis observés, sans les expliquer.', 'Observe une personne ou un lieu nouveau.', 'Inventer une psychologie.'),
@@ -39,7 +39,7 @@ const SESSION: Exercise[] = [
   x('ART', 'Séance', 'Articulation muette', 90, 'Entraîner sans bruit.', 'Articule en silence, sans chuchoter.', '', 'Chuchotement forcé.'),
   x('FIL', 'Séance', 'Filage mental', 60, 'Parcourir le texte sans voix.', 'Déroule les pensées, pas les mots.', '', 'Murmurer.'),
   x('FELD', 'Séance', 'Feldenkrais au sol', 600, 'Sentir des mouvements plus faciles.', 'Mouvements lents et petits, pauses fréquentes.', '', 'Chercher la performance.'),
-  x('TXT', 'Séance', 'Travail de texte', 1200, 'Avancer sur les textes actifs.', 'Van Gogh ×3 avec P1 ; Chaplin à 50 % puis 80 %, jamais 100 % deux fois de suite ; alexandrins dès février.', '', 'Filer toujours à fond.'),
+  x('TXT', 'Séance', 'Travail de texte', 1200, 'Avancer sur les textes actifs.', 'Van Gogh ×3 avec P1 ; Chaplin à 50 % puis 80 %, jamais 100 % deux fois de suite ; alexandrins facultatifs jusqu’en S3, recommandés ensuite.', '', 'Filer toujours à fond.'),
   x('MES', 'Séance', 'Mesures de la semaine', 300, 'Suivre le souffle et la voix.', 'TMP, s/z, débit, intelligibilité.', '', 'Serrer la gorge pour un record.'),
   x('REV', 'Séance', 'Silence + revue', 300, 'Récupérer et noter.', 'Silence, eau, puis 3 lignes de bilan.', '', 'Se juger.'),
 ]
@@ -172,10 +172,47 @@ export function nextDeadline(db: Db, today: string): { title: string; date: stri
     .filter((d) => d.date && d.date >= today)
     .sort((a, b) => a.date.localeCompare(b.date))[0] ?? null
 }
+/** Prochaine échéance de l'école (ou celle en cours), Classe Libre exclue. */
+export const nextSchoolDeadline = (db: Db, today: string) =>
+  db.actingRoutine.deadlines.filter((d) => d.id !== 'classe-libre-1' && d.end >= today).sort((a, b) => a.start.localeCompare(b.start))[0] ?? null
+
+const GENERAL_GRID: [VideoCriterion, string][] = [
+  ['penseeArticulation', 'Pensée / articulation'], ['adresseFocus', 'Adresse / focus'], ['espaceSituation', 'Espace / situation'],
+  ['ecoute', 'Écoute'], ['energies', 'Énergies'], ['presence', 'Présence'],
+]
+/** Grille vidéo de l'échéance active ; à défaut d'attendus officiels, celle de Mises en jeu, annoncée comme telle. */
+export function videoGrid(db: Db, today: string): { criteria: { id: string; label: string }[]; note: string } {
+  const d = nextSchoolDeadline(db, today)
+  const general = GENERAL_GRID.map(([id, label]) => ({ id: id as string, label }))
+  if (!d || d.id === 'mises-en-jeu') return { criteria: general, note: 'Grille : Mises en jeu.' }
+  if (!d.criteria?.length) return { criteria: general, note: `Attendus de « ${d.title} » à renseigner : grille de Mises en jeu en attendant.` }
+  return { criteria: d.criteria.map((label) => ({ id: `${d.id}:${label}`, label })), note: `Grille : attendus de « ${d.title} ».` }
+}
+
 /** Classe Libre commencée mais sans date de passage : à signaler à part. */
 export function pendingPassage(db: Db, today: string): { end: string } | null {
   const d = db.actingRoutine.deadlines.find((x) => x.id === 'classe-libre-1')
   return d && !passageDate(db, d.id) && today >= d.start && today <= d.end ? { end: d.end } : null
+}
+
+// ---------- Semaine interne d'entraînement ----------
+/** S1 = les 7 jours à partir de trainingStartDate ; 0 avant le début. Sans lien avec les échéances externes. */
+export function internalWeek(db: Db, today: string): number {
+  const since = diffDays(db.actingRoutine.trainingStartDate, today)
+  return since < 0 ? 0 : Math.floor(since / 7) + 1
+}
+export const weekLabel = (db: Db, today: string) => {
+  const w = internalWeek(db, today)
+  return w === 0 ? `début le ${db.actingRoutine.trainingStartDate}` : w === 1 ? 'S1 (Installation : paille + mâchoire + P1, cible 6/7)' : `S${w} (cible ${WEEK_TARGET}/7)`
+}
+/** Alexandrins facultatifs de S1 à S3 (mi-janvier), recommandés ensuite. */
+export const alexandrinStatus = (db: Db, today: string) => (internalWeek(db, today) <= 3 ? 'optionnel jusqu’en S3 (mi-janvier)' : 'recommandé')
+/** Ancien titre enregistré (« S9+ ») : corrigé à l'affichage seulement. */
+export const textTitle = (title: string) => title.replace(' en S9+', '')
+/** Rappel tant que la période Classe Libre n'est pas passée. */
+export function classeLibreReminder(db: Db, today: string): string | null {
+  const d = db.actingRoutine.deadlines.find((x) => x.id === 'classe-libre-1')
+  return d && today <= (passageDate(db, d.id) ?? d.end) ? 'Classe Libre : travaille ton texte avec P1, et fais-toi interrompre en plein élan pour reprendre net.' : null
 }
 
 // ---------- Mesures ----------

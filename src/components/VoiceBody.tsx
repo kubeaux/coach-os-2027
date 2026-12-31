@@ -1,23 +1,86 @@
 // Acting Lab › Voix & Corps : séance guidée, P1, P4, mesures, échéances et garde-fous.
 import { useEffect, useState } from 'react'
 import { Dices, Timer } from 'lucide-react'
-import type { ActingDeadline, ActingLog, VideoCriterion, VoiceMeasure } from '../types'
+import type { ActingDeadline, ActingLog, VoiceMeasure } from '../types'
 import { useDb } from '../lib/store'
 import { fmtFull, fmtShort, fmtTime, todayStr } from '../lib/dates'
-import { fmt } from '../lib/calc'
+import { fmt, uid } from '../lib/calc'
 import { useRestTimer } from '../lib/timer'
 import {
   DICE, EXERCISES, FORMATS, SAFETY_TEXT, TONGUE_TWISTERS, coachAlerts, doneThisWeek, exerciseOf, lastWith, logOf, lunchNote, mechanicalSignal,
-  orlAlert, passageDate, patchLog, rollP1, saveMeasure, suggestedFormat, toggleStep, toggleWeek, trainedToday, videoDue, acting,
+  orlAlert, passageDate, patchLog, textTitle, videoGrid, nextSchoolDeadline, rollP1, saveMeasure, suggestedFormat, toggleStep, toggleWeek, trainedToday, videoDue, acting,
 } from '../lib/actingRoutine'
-import { AlexandrinTag, FormatPicker, FreshBanner } from './ActingCommon'
+import { AlexandrinTag, FormatPicker, FreshBanner, InternalWeek } from './ActingCommon'
 import { CheckBox } from './HabitsPanel'
 import { Alert, Btn, Card, Field, NumField, inputCls } from './ui'
 
-const CRITERIA: { id: VideoCriterion; label: string }[] = [
-  { id: 'penseeArticulation', label: 'Pensée / articulation' }, { id: 'adresseFocus', label: 'Adresse / focus' }, { id: 'espaceSituation', label: 'Espace / situation' },
-  { id: 'ecoute', label: 'Écoute' }, { id: 'energies', label: 'Énergies' }, { id: 'presence', label: 'Présence' },
-]
+const FOLLOW_UP: Record<string, [('partnerName' | 'chosenPiece' | 'resonanceIdea' | 'choraleNotes' | 'replicaPartner'), string][]> = {
+  resonances: [['partnerName', 'Binôme'], ['chosenPiece', 'Pièce choisie'], ['resonanceIdea', 'Idée de résonance']],
+  alexandrins: [['partnerName', 'Binôme'], ['chosenPiece', 'Pièce choisie'], ['choraleNotes', 'Notes sur la chorale']],
+  'en-scene': [['partnerName', 'Binôme'], ['chosenPiece', 'Pièce choisie'], ['replicaPartner', 'Je donne la réplique à']],
+}
+
+/** Programme officiel et suivi léger d'une échéance de l'école, repliés sous ses dates. */
+function SchoolDetails({ deadline: d, open, onChange }: { deadline: ActingDeadline; open: boolean; onChange: (patch: Partial<ActingDeadline>) => void }) {
+  if (!d.format) return null
+  return (
+    <details className="mt-1" open={open}>
+      <summary className="muted cursor-pointer text-xs">Programme{open ? ' · prochaine échéance' : ''}</summary>
+      <div className="mt-1 space-y-1.5">
+        <p className="muted text-xs">{[d.format, d.duration, d.constraints].filter(Boolean).join(' · ')}</p>
+        {!!d.repertoire?.length && <p className="muted text-xs">Répertoire : {d.repertoire.join(', ')}</p>}
+        {FOLLOW_UP[d.id]?.map(([key, label]) => (
+          <Field key={key} label={label}><input className={inputCls} value={d[key] ?? ''} onChange={(e) => onChange({ [key]: e.target.value })} /></Field>
+        ))}
+        {d.id === 'resonances' && <label className="flex items-center gap-2"><input type="checkbox" className="h-4 w-4 accent-sky-500" checked={!!d.soundCueReady} onChange={(e) => onChange({ soundCueReady: e.target.checked })} /> Son prêt à lancer</label>}
+        {d.id !== 'mises-en-jeu' && (
+          <Field label="Attendus officiels (un par ligne)">
+            <textarea className={inputCls} rows={3} placeholder="À renseigner depuis le livret de l’école" value={(d.criteria ?? []).join('\n')}
+              onChange={(e) => onChange({ criteria: e.target.value.split('\n') })}
+              onBlur={() => onChange({ criteria: [...new Set((d.criteria ?? []).map((c) => c.trim()).filter(Boolean))] })} />
+          </Field>
+        )}
+      </div>
+    </details>
+  )
+}
+
+/** Cartes blanches et liste culture : données facultatives, sans écran dédié. */
+function CartesBlanches() {
+  const { db, update } = useDb()
+  const [title, setTitle] = useState('')
+  const list = db.actingLab.cartesBlanches ?? []
+  const culture = db.actingLab.cultureBacklog
+  const save = (cartesBlanches: typeof list) => update((d) => ({ ...d, actingLab: { ...d.actingLab, cartesBlanches } }))
+  return (
+    <details className="mt-3 text-sm">
+      <summary className="cursor-pointer font-semibold">Cartes blanches et culture</summary>
+      <ul className="mt-2 space-y-1.5">
+        {list.map((c) => (
+          <li key={c.id} className="flex flex-wrap items-center gap-2">
+            <span className="min-w-0 flex-1">{c.title}</span>
+            <input type="date" aria-label={`Date ${c.title}`} className={inputCls} value={c.date} onChange={(e) => save(list.map((x) => (x.id === c.id ? { ...x, date: e.target.value } : x)))} />
+            <select aria-label={`Statut ${c.title}`} className={inputCls} value={c.status} onChange={(e) => save(list.map((x) => (x.id === c.id ? { ...x, status: e.target.value as typeof c.status } : x)))}>
+              <option value="idee">Idée</option><option value="en-cours">En cours</option><option value="fait">Fait</option>
+            </select>
+            <button className="muted text-xs" onClick={() => window.confirm('Supprimer cette carte blanche ?') && save(list.filter((x) => x.id !== c.id))}>Supprimer</button>
+          </li>
+        ))}
+      </ul>
+      <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (!title.trim()) return; save([...list, { id: uid(), title: title.trim(), date: '', status: 'idee' }]); setTitle('') }}>
+        <input className={inputCls} placeholder="Nouvelle carte blanche" value={title} onChange={(e) => setTitle(e.target.value)} />
+        <Btn type="submit">Ajouter</Btn>
+      </form>
+      {culture && (
+        <div className="muted mt-2 space-y-1 text-xs">
+          <p>Films : {culture.films.join(', ')}</p>
+          <p>Livres : {culture.books.join(' · ')}</p>
+          {!!culture.resources.length && <p>Ressources : {culture.resources.join(', ')}</p>}
+        </div>
+      )}
+    </details>
+  )
+}
 
 /** Chronomètre : arrêt = valeur en secondes, au dixième. */
 function Stopwatch({ label, value, onStop }: { label: string; value?: number; onStop: (sec: number | undefined) => void }) {
@@ -58,6 +121,8 @@ export default function VoiceBody() {
 
   const setLog = (patch: Partial<ActingLog>) => update((d) => patchLog(d, today, patch))
   const setMeasure = (patch: Partial<VoiceMeasure>) => update((d) => saveMeasure(d, today, patch))
+  const grid = videoGrid(db, today)
+  const school = nextSchoolDeadline(db, today)
   const setRoutine = (patch: Partial<typeof routine>) => update((d) => ({ ...d, actingRoutine: { ...d.actingRoutine, ...patch } }))
   const setAlerts = (patch: Partial<typeof routine.alerts>) => setRoutine({ alerts: { ...routine.alerts, ...patch } })
   const startTimer = (code: string, sec: number) => { setRunning(code); timer.start(sec) }
@@ -89,6 +154,7 @@ export default function VoiceBody() {
       {coachAlerts(db, today).map((a) => <Alert key={a} tone="amber">{a}</Alert>)}
 
       <Card title={`Voix & Corps · ${FORMATS[format].name}`} action={log?.validated ? <span className="text-sm font-semibold text-emerald-600">✓ Jour validé</span> : undefined}>
+        <div className="mb-3"><InternalWeek /></div>
         <FormatPicker value={format} onPick={(f) => setLog({ format: f })} />
         {trainedToday(db, today) && <p className="mt-2 text-sm"><b>Séance de muscu enregistrée :</b> allège le bloc corps (C1 + C4 suffisent) et relâche le ventre en S1.</p>}
         {FORMATS[format].note && <p className="mt-2 text-sm font-semibold">{FORMATS[format].note}</p>}
@@ -166,12 +232,15 @@ export default function VoiceBody() {
           <div className="rounded-2xl border border-[color:var(--border-soft)] p-2 text-sm">
             <div>Meilleur TMP : <b>{measure?.tmpBestSec ? `${fmt(measure.tmpBestSec, 1)} s` : '—'}</b></div>
             <div>Ratio s/z : <b>{measure?.szRatio ? fmt(measure.szRatio, 2) : '—'}</b></div>
+            <div className="muted text-xs">s &lt; z fréquent au début (débit d’air à réguler sur s avec S1) ; c’est surtout une hausse durable vers/au-dessus de 1+ qui justifie un avis ORL.</div>
             <div className="muted text-xs">Dernier : {lastTmp ? `${fmt(lastTmp.tmpBestSec, 1)} s (${fmtShort(lastTmp.date)})` : '—'} · s/z {lastSz ? fmt(lastSz.szRatio, 2) : '—'}</div>
           </div>
+          {measure?.notes && <p className="muted text-xs sm:col-span-3">{measure.notes}</p>}
           <Field label="Intelligibilité (mots mal transcrits, dictée auto)"><NumField value={measure?.dictationErrors} onCommit={(v) => setMeasure({ dictationErrors: v })} /></Field>
           <Field label="Débit (mots / min)"><NumField value={measure?.wordsPerMin} onCommit={(v) => setMeasure({ wordsPerMin: v })} /></Field>
           <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-sky-500" checked={!!measure?.ratedByPeer} onChange={(e) => setMeasure({ ratedByPeer: e.target.checked })} /> Évalué par un camarade</label>
-          {CRITERIA.map((c) => <div key={c.id}>{score(`${c.label} (1–5)`, measure?.videoScores?.[c.id], 1, 5, (n) => setMeasure({ videoScores: { ...measure?.videoScores, [c.id]: n } }))}</div>)}
+          <p className="muted text-xs sm:col-span-3">{grid.note}</p>
+          {grid.criteria.map((c) => <div key={c.id}>{score(`${c.label} (1–5)`, measure?.videoScores?.[c.id], 1, 5, (n) => setMeasure({ videoScores: { ...measure?.videoScores, [c.id]: n } }))}</div>)}
         </div>
       </Card>
 
@@ -185,6 +254,7 @@ export default function VoiceBody() {
                   <input type="date" aria-label={`Début ${d.title}`} className={inputCls} value={d.start} onChange={(e) => e.target.value && setDeadline(d.id, { start: e.target.value })} />
                   <input type="date" aria-label={`Fin ${d.title}`} className={inputCls} value={d.end} onChange={(e) => e.target.value && setDeadline(d.id, { end: e.target.value })} />
                 </div>
+                <SchoolDetails deadline={d} open={d.id === school?.id} onChange={(patch) => setDeadline(d.id, patch)} />
                 {d.id === 'classe-libre-1' && (
                   <Field label={passageDate(db, d.id) ? `Ma date de passage (${fmtFull(passageDate(db, d.id)!)})` : 'Ma date de passage (active le mode fraîcheur)'}>
                     <input type="date" className={inputCls} value={passageDate(db, d.id) ?? ''} onChange={(e) => update((x) => {
@@ -198,9 +268,10 @@ export default function VoiceBody() {
               </li>
             ))}
           </ul>
+          <CartesBlanches />
           <div className="mt-3 space-y-1.5 text-sm">
             {routine.activeTexts.map((t) => (
-              <label key={t.id} className="flex items-center gap-2"><CheckBox on={t.active} label={t.title} onClick={() => setRoutine({ activeTexts: routine.activeTexts.map((x) => (x.id === t.id ? { ...x, active: !x.active } : x)) })} /> {t.title}</label>
+              <label key={t.id} className="flex items-center gap-2"><CheckBox on={t.active} label={textTitle(t.title)} onClick={() => setRoutine({ activeTexts: routine.activeTexts.map((x) => (x.id === t.id ? { ...x, active: !x.active } : x)) })} /> {textTitle(t.title)}</label>
             ))}
             <label className="flex items-center gap-2"><CheckBox on={routine.strawOwned} label="Paille étroite" onClick={() => setRoutine({ strawOwned: !routine.strawOwned })} /> Matériel : j’ai ma paille étroite</label>
           </div>

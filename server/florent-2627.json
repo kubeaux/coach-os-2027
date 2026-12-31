@@ -1,0 +1,78 @@
+[
+  {
+    "id": "mises-en-jeu",
+    "title": "Mises en jeu",
+    "start": "2026-11-09",
+    "end": "2026-11-25",
+    "format": "Monologue cinéma + discours public (+ scène classique à 2 d’1 min, hors échéance)",
+    "duration": "2 min + 2 min",
+    "constraints": "Sans régie (usage possible du son)",
+    "criteria": [
+      "Pensée / articulation",
+      "Adresse / focus",
+      "Espace / situation",
+      "Écoute",
+      "Énergies",
+      "Présence"
+    ]
+  },
+  {
+    "id": "resonances",
+    "title": "Résonances",
+    "start": "2027-01-28",
+    "end": "2027-02-05",
+    "format": "Binôme : 2 scènes d’une même pièce + résonances artistiques (sans parole, image, poésie, chanson, slam)",
+    "duration": "6 min au total",
+    "constraints": "Sans régie (usage possible du son)",
+    "criteria": [],
+    "repertoire": [
+      "Tchekhov",
+      "Shakespeare",
+      "Brecht",
+      "George Sand",
+      "Aphra Behn",
+      "Goldoni"
+    ]
+  },
+  {
+    "id": "alexandrins",
+    "title": "Alexandrins",
+    "start": "2027-03-31",
+    "end": "2027-04-09",
+    "format": "Scène en binôme + scène chorale collective",
+    "duration": "Binôme 4 min + chorale 10 min",
+    "constraints": "Sans régie (usage possible du son)",
+    "criteria": []
+  },
+  {
+    "id": "en-scene",
+    "title": "En scène !",
+    "start": "2027-06-07",
+    "end": "2027-06-16",
+    "format": "Binôme + en réplique dans la scène d’un camarade (vu 2 fois par le jury)",
+    "duration": "4 min max",
+    "constraints": "Sans régie (usage possible du son)",
+    "criteria": [],
+    "repertoire": [
+      "Dea Loher",
+      "Magali Mougel",
+      "Sara Stridsberg",
+      "Naomi Wallace",
+      "Elfriede Jelinek",
+      "Fabrice Melquiot",
+      "Lars Norén",
+      "Dennis Kelly",
+      "Pascal Rambert",
+      "Jean-Luc Lagarce",
+      "Bernard-Marie Koltès",
+      "Tennessee Williams",
+      "Harold Pinter",
+      "Léonie d’Aunet",
+      "George Sand",
+      "Maxime Gorki",
+      "Victor Hugo",
+      "Alexandre Ostrovski",
+      "Marivaux"
+    ]
+  }
+]

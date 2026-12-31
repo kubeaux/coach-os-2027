@@ -7,12 +7,14 @@
     "dev": "vite",
     "server": "node server.mjs",
     "dev:all": "concurrently -k -n api,web \"node server.mjs\" \"vite\"",
-    "build": "vite build",
+    "build": "vite build && rolldown src/mcp/core.ts --platform node -f esm -o mcp-dist/core.mjs",
+    "test:mcp": "rolldown src/mcp/core.ts --platform node -f esm -o mcp-dist/core.mjs && node scripts/test-mcp.mjs",
     "typecheck": "tsc --noEmit",
     "start": "node server.mjs",
     "verif": "rolldown scripts/verif-formules.ts --platform node -f esm -o node_modules/.cache/verif.mjs && node node_modules/.cache/verif.mjs && rolldown scripts/verif-v34.ts --platform node -f esm -o node_modules/.cache/verif-v34.mjs && node node_modules/.cache/verif-v34.mjs"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "express": "^5.3.0",
     "lucide-react": "^1.96.0",
     "multer": "^2.5.0",
@@ -20,7 +22,8 @@
     "react-dom": "^19.3.1",
     "recharts": "^3.11.3",
     "sax": "^1.8.1",
-    "yauzl": "^3.4.0"
+    "yauzl": "^3.4.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
@@ -28,6 +31,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
     "concurrently": "^10.1.0",
+    "rolldown": "^1.6.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2",
     "vite": "^8.4.6"

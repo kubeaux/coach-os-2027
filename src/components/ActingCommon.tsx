@@ -3,7 +3,7 @@ import { Drama } from 'lucide-react'
 import type { ActingFormat } from '../types'
 import { useDb } from '../lib/store'
 import { todayStr } from '../lib/dates'
-import { FORMATS, FORMAT_IDS, WEEK_TARGET, checkAll, exerciseOf, freshness, logOf, lunchNote, lunchOffered, minutesOf, patchLog, suggestedFormat, toggleStep, validatedDays } from '../lib/actingRoutine'
+import { FORMATS, FORMAT_IDS, WEEK_TARGET, alexandrinStatus, checkAll, classeLibreReminder, weekLabel, exerciseOf, freshness, logOf, lunchNote, lunchOffered, minutesOf, patchLog, suggestedFormat, toggleStep, validatedDays } from '../lib/actingRoutine'
 import { weekdayOf } from '../lib/dates'
 import { CheckBox } from './HabitsPanel'
 import { Alert, Btn, Card } from './ui'
@@ -12,6 +12,18 @@ export function FreshBanner() {
   const { db } = useDb()
   const f = freshness(db, todayStr())
   return f ? <Alert tone="blue"><b>Mode fraîcheur vocale ({f.title}) :</b> peu de filages pleine voix, priorité pensée / adresse / version courte.</Alert> : null
+}
+
+export function InternalWeek() {
+  const { db } = useDb()
+  const today = todayStr()
+  const reminder = classeLibreReminder(db, today)
+  return (
+    <div>
+      <p className="text-sm font-semibold">Semaine interne d’entraînement : {weekLabel(db, today)}</p>
+      {reminder && <p className="muted text-xs">{reminder}</p>}
+    </div>
+  )
 }
 
 export function FormatPicker({ value, onPick }: { value: ActingFormat; onPick: (f: ActingFormat) => void }) {
@@ -34,7 +46,7 @@ export function AlexandrinTag() {
   return (
     <label className="flex items-center gap-2 text-sm">
       <CheckBox on={on} label="5 vers d’alexandrins" onClick={() => update((d) => patchLog(d, today, { alexandrins: !on }))} />
-      5 vers d’alexandrins <span className="muted text-xs">(dès S9)</span>
+      5 vers d’alexandrins <span className="muted text-xs">· {alexandrinStatus(db, today)}</span>
     </label>
   )
 }
@@ -50,6 +62,7 @@ export function ActingQuestCard({ onOpen }: { onOpen: () => void }) {
     <Card title="Acting du jour" icon={<Drama size={20} />} action={<Btn variant="ghost" onClick={onOpen}>Minuteurs et fiches</Btn>}>
       <div className="space-y-2.5">
         <FreshBanner />
+        <InternalWeek />
         <p className="text-sm"><b>{def.name}</b>{format === 'a' && weekdayOf(today) === 7 ? ' (facultative le dimanche)' : ''} · {validatedDays(db, today)} / {WEEK_TARGET} jours sur 7{log?.validated ? ' · ✓ jour validé' : ''}</p>
         <FormatPicker value={format} onPick={(f) => update((d) => patchLog(d, today, { format: f }))} />
         {def.note && <p className="muted text-xs">{def.note}</p>}

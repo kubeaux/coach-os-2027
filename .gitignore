@@ -6,3 +6,8 @@ backup-v2-data/
 backup-pre-fusion-data/
 backup-pre-potentiel-data/
 backup-pre-v34/
+backup-pre-v35/
+mcp-dist/
+data/backups/
+exports/*
+!exports/update-live-briefing.mjs

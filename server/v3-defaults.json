@@ -15,7 +15,25 @@
     "castings": [],
     "scenes": [],
     "dossier": {},
-    "rounds": {}
+    "rounds": {},
+    "cartesBlanches": [],
+    "cultureBacklog": {
+      "films": [
+        "Hellzapoppin’",
+        "Les Sept Samouraïs",
+        "Touch of Evil",
+        "The Misfits",
+        "Lolita",
+        "Raging Bull",
+        "Zelig",
+        "La Haine"
+      ],
+      "books": [
+        "Qu’est-ce que le cinéma ? — André Bazin",
+        "Faire un film — Sidney Lumet"
+      ],
+      "resources": []
+    }
   },
   "contentPipeline": {
     "items": [],
@@ -100,7 +118,7 @@
       },
       {
         "id": "alexandrin",
-        "title": "Alexandrins (5 vers/j en S9+)",
+        "title": "Alexandrins (5 vers/j)",
         "active": true
       }
     ],
@@ -137,7 +155,8 @@
       "partnerMeisnerDoneDates": [],
       "weirdVersionWeekDates": []
     },
-    "strawOwned": false
+    "strawOwned": false,
+    "trainingStartDate": "2026-12-30"
   },
   "lookAndSkincare": {
     "profile": {
