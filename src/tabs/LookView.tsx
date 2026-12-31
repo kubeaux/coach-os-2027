@@ -9,6 +9,7 @@ import { uploadImage } from '../lib/api'
 import { ALL_DAYS, DAY_NAMES, DAY_ORDER, IMPORT_EXAMPLE, TEXT_LABELS, applyLookImport, maintenanceItems, parseLookImport, profileOf, type ParseResult } from '../lib/look'
 import { CheckBox } from '../components/HabitsPanel'
 import { MaintenanceReminders } from '../components/SkinBlocks'
+import Wardrobe from '../components/Wardrobe'
 import { Alert, Btn, Card, CopyButton, Empty, Field, Modal, NumField, PageTitle, inputCls } from '../components/ui'
 
 function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -143,6 +144,7 @@ export default function LookView() {
   return (
     <div className="space-y-4">
       <PageTitle title="Look & Image" subtitle={p.updatedAt ? `Mis à jour le ${fmtFull(p.updatedAt)}` : 'Importe ton plan ou remplis-le à la main'} />
+      <Wardrobe />
       <Card title="Priorité #1" action={<Btn variant="primary" onClick={() => setImporting(true)}><Upload size={14} /> Importer un plan JSON (Claude)</Btn>}>
         <input key={p.priorityOne} aria-label="Priorité numéro 1" className={`${inputCls} !text-lg font-semibold`} defaultValue={p.priorityOne} placeholder="Ta priorité du moment" onBlur={(e) => e.target.value !== p.priorityOne && setProfile({ priorityOne: e.target.value })} />
       </Card>

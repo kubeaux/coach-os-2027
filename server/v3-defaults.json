@@ -96,6 +96,19 @@
     "lastSyncAt": null
   },
   "dayModes": {},
+  "wardrobe": {
+    "pieces": [],
+    "wearLogs": [],
+    "wishlist": [],
+    "settings": {
+      "lat": 48.8566,
+      "lon": 2.3522,
+      "horairesTrajets": { "departMatin": "08:00", "trajetBureau": "18:45", "sortieSoir": "22:30" },
+      "seuilPluiePct": 40,
+      "budgetMensuelEur": null,
+      "joursBloquesPluie": []
+    }
+  },
   "weekTypes": {},
   "schedule": {
     "nextBlockStart": "",

@@ -9,6 +9,9 @@ export const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6]
 /** Ordre d'affichage lundi → dimanche ; valeurs au format 0 = dimanche. */
 export const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0]
 export const DAY_NAMES = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi']
+/** Clair ou sombre, pour le contraste haut / bas. */
+export const colorTone = (color: string): 'clair' | 'sombre' | null =>
+  /blanc|beige|creme|bleu clair|gris$|dore|argent/.test(color) ? 'clair' : /noir|marine|anthracite|fonce|bordeaux|marron|brut/.test(color) ? 'sombre' : null
 export const dayIndex = (date: string) => weekdayOf(date) % 7
 
 export function profileOf(db: Db): LookProfile {

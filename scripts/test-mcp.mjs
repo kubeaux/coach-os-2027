@@ -26,6 +26,12 @@ db.goals2027.push({ id: 'zg', title: `${CANARY}_objectif`, current: 1, target: 9
 db.quests.push({ id: 'zq', title: `${CANARY}_quete`, pillar: 'finances', xpReward: 10, completedDates: [today], active: true, top3: today })
 db.tasks.push({ id: 'zt', title: `${CANARY}_tache`, pillar: 'finances', period: 'matin', xpReward: 10, done: false, top3: today, updatedAt: `${today}T00:00:00Z` })
 db.tasks.push({ id: 'zu', title: `Verser 987654 € ${CANARY}_libre`, pillar: 'vie', period: 'matin', xpReward: 10, done: false, updatedAt: `${today}T00:00:00Z` })
+const garment = (id, categorie) => ({ id, nom: `Pièce ${id}`, categorie, niveauCouche: 1, chaleur: 2, pluieOk: 'inconnu', contextesAutorises: ['bureau', 'florent', 'sortie', 'contenu'], brasLevesOk: 'inconnu', longueurOk: 'inconnu', confort: 'ok', statut: 'actif', quantite: 1, lieA: '', incompatibilites: [], couleurDominante: '', notes: `${CANARY}_note 987654 €`, aVerifier: [] })
+db.wardrobe.pieces = [garment('haut-test', 'haut'), garment('bas-test', 'bas'), garment('chaussure-test', 'chaussures')]
+db.wardrobe.wishlist = [{ id: 'w', nom: `${CANARY}_envie`, type: 'achat', priorite: 1, categorieManque: '', statut: 'ouvert', note: '987654 €' }]
+db.wardrobe.settings.budgetMensuelEur = 987654
+db.wardrobe.wearLogs = []
+delete db.wardrobe.jour
 fs.writeFileSync(DB, JSON.stringify(db, null, 2))
 fs.writeFileSync(path.join(data, 'coach-settings.json'), JSON.stringify({ webhookToken: `${CANARY}_jeton` }))
 

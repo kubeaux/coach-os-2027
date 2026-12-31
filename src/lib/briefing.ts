@@ -10,6 +10,7 @@ import { TESTS, bodyweightAt, globalRank, muscleRanks, testStatus } from './Rank
 import { GIRTHS, bfError, currentGirths, girthTarget, potentialState, waistAndRatio, weight7d } from './potential'
 import { ATTRIBUTES, attributeScores, dayReadiness, jarvis, levelFromXp, streak, totalXp, xpEvents, dayMode } from './hunter'
 import { dayPlan } from './dayPlan'
+import { wardrobeSummary } from './wardrobe'
 import { proteinSplit, supplementsOf, vegeLogOf, vegeTargets, weekPlants } from './vege'
 import { B12_ALERT, ESTABLISHED_WEEKS, PHASE_LABEL, adherence, gateOf, planOf, proteinHold, safetyOf, vegeWeeks } from './transition'
 import { FORMATS, WEEK_TARGET, coachAlerts, dominantFormat, doneThisWeek, freshness, lastWith, meanEffort, mechanicalSignal, nextDeadline, orlAlert, pendingPassage, validatedDays, alexandrinStatus, classeLibreReminder, weekLabel } from './actingRoutine'
@@ -24,7 +25,10 @@ export function buildBriefing(db: Db, today: string, { finances = true }: { fina
   const soon = addDays(today, 60)
 
   L.push('## Plan du jour', `- Mode de la journée : ${dayMode(db, today)}${db.dayModes?.[today]?.motif ? ` (${db.dayModes[today].motif})` : ''}`)
-  L.push(...dayPlan(db, today, { finances }).map((i) => `- ${i.when} · ${i.title} · ${i.xp} XP · ${i.pillarLabel}${i.done ? ' (fait)' : ''}`), '')
+  L.push(...dayPlan(db, today, { finances }).map((i) => `- ${i.when} · ${i.title} · ${i.xp} XP · ${i.pillarLabel}${i.done ? ' (fait)' : ''}`))
+  const look = wardrobeSummary(db, today)
+  if (look) L.push(`- ${look.ligne} (météo ${look.meteo})`, ...look.alertes.filter((a) => /pluie|sac/i.test(a) && !/inconnue/.test(a)).map((a) => `- ${a}`))
+  L.push('')
 
   const events = xpEvents(db, today)
   const { level } = levelFromXp(totalXp(events))

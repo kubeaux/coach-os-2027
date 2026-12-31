@@ -1,10 +1,12 @@
 // Mode de la journée (vert / orange / rouge, choisi à la main) et plan de 3 à 5 quêtes.
+import { useMemo } from 'react'
 import { ListChecks } from 'lucide-react'
 import type { DayMode, TabId } from '../types'
 import { useDb } from '../lib/store'
 import { todayStr } from '../lib/dates'
 import { applyReminderCheck, dayPlan, type PlanEntry } from '../lib/dayPlan'
 import { dayMode } from '../lib/hunter'
+import { wardrobeSummary } from '../lib/wardrobe'
 import { useTaskToggle } from '../lib/taskSync'
 import { CheckBox } from './HabitsPanel'
 import { Btn, Card, inputCls } from './ui'
@@ -22,6 +24,8 @@ export default function DayPlanCard({ goTab }: { goTab?: (t: TabId) => void }) {
   const mode = dayMode(db, today)
   const motif = db.dayModes[today]?.motif ?? ''
   const plan = dayPlan(db, today)
+  // Recalculée seulement si la garde-robe ou la palette changent (pas à chaque case cochée).
+  const tenue = useMemo(() => wardrobeSummary(db, today), [db.wardrobe, db.lookAndSkincare.profile, db.weekTypes, today])
 
   const setDay = (next: DayMode, reason = motif) =>
     update((d) => {
@@ -64,6 +68,12 @@ export default function DayPlanCard({ goTab }: { goTab?: (t: TabId) => void }) {
         ))}
       </ul>
       {!plan.length && <p className="muted text-sm">Rien de prévu : ajoute une quête ou une tâche.</p>}
+      {tenue && (
+        <p className="muted mt-2 text-xs">
+          {tenue.ligne}
+          {tenue.alertes.filter((a) => /pluie|sac/i.test(a) && !/inconnue/.test(a)).map((a) => <span key={a} className="block text-amber-700 dark:text-amber-300">{a}</span>)}
+        </p>
+      )}
     </Card>
   )
 }

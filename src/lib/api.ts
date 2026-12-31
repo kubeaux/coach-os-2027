@@ -1,5 +1,5 @@
 import v3Defaults from '../../server/v3-defaults.json'
-import { WEEK_DAYS, type Db, type V3State, type VideoFrame, type WeeklyMenu } from '../types'
+import { WEEK_DAYS, type Db, type V3State, type VideoFrame, type WeatherData, type WeeklyMenu } from '../types'
 
 /** fetch avec un message d'erreur français (jamais « Failed to fetch »). */
 async function req(input: string, init?: RequestInit): Promise<Response> {
@@ -165,6 +165,8 @@ function normalizeV3(d: Db): V3State {
   }
   const state = out as unknown as V3State
   state.vegeTransition.windowDays = 28
+  const settings = state.wardrobe.settings as Partial<V3State['wardrobe']['settings']> | undefined
+  state.wardrobe.settings = { ...v3Defaults.wardrobe.settings, ...settings, horairesTrajets: { ...v3Defaults.wardrobe.settings.horairesTrajets, ...settings?.horairesTrajets } }
   return state
 }
 
@@ -220,3 +222,17 @@ export const remindersToggle = async (body: { taskId: string; externalId?: strin
   parse<{ ok: boolean }>(await req('/api/reminders/toggle', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }))
 export const plannerPreview = async () => parse<PlannerReport>(await req('/api/planner/preview'))
 export const plannerImport = async () => parse<PlannerReport>(await postJson('/api/planner/import'))
+
+// ---------- Garde-robe : météo (Open-Meteo via le serveur local) et inventaire local ----------
+export async function fetchWeather(): Promise<WeatherData> {
+  const data = await parse<WeatherData | null>(await req('/api/weather'))
+  // Un serveur pas encore redémarré répond la page de l'application, sans les heures.
+  if (!data?.hours?.length) throw new Error('Météo indisponible : redémarre CoachOS, ou saisis-la à la main.')
+  return data
+}
+export async function fetchInventory(): Promise<string> {
+  const data = await parse<{ found: boolean; text?: string } | null>(await req('/api/wardrobe/inventory'))
+  if (!data) throw new Error('Redémarre CoachOS pour lire le fichier local, ou colle son contenu.')
+  if (!data.found || !data.text) throw new Error('Aucun fichier data/imports/inventaire-garde-robe.md sur ce Mac : colle son contenu.')
+  return data.text
+}

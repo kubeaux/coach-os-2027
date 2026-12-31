@@ -81,6 +81,15 @@ export function migrateCoachDb(raw) {
   if (isPlainObj(culture) && !culture.resources?.length) {
     out.actingLab = { ...out.actingLab, cultureBacklog: { ...culture, resources: [...V3_DEFAULTS.actingLab.cultureBacklog.resources] } }
   }
+  // Garde-robe : réglages imbriqués sur deux niveaux, complétés sans écraser ce qui existe.
+  if (isPlainObj(out.wardrobe)) {
+    const base = V3_DEFAULTS.wardrobe.settings
+    const current = isPlainObj(out.wardrobe.settings) ? out.wardrobe.settings : {}
+    out.wardrobe = {
+      ...out.wardrobe,
+      settings: { ...structuredClone(base), ...current, horairesTrajets: { ...base.horairesTrajets, ...current.horairesTrajets } },
+    }
+  }
   // La transition végé se calcule désormais sur 28 jours glissants (l'ancien réglage 14/30 est remplacé).
   if (isPlainObj(out.vegeTransition) && out.vegeTransition.windowDays !== 28) out.vegeTransition = { ...out.vegeTransition, windowDays: 28 }
   return out

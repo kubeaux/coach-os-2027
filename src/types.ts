@@ -615,6 +615,50 @@ export interface RemindersSettings {
 }
 export type DayMode = 'vert' | 'orange' | 'rouge'
 export interface DayState { mode: DayMode; motif?: string }
+
+export type PieceCategory = 'haut' | 'bas' | 'couche' | 'chaussures' | 'accessoire' | 'parfum'
+export type WardrobeContext = 'bureau' | 'florent' | 'sortie' | 'salle' | 'contenu'
+export type WearGroup = 'bureau' | 'florent' | 'amis' | 'contenu'
+export type WearFeedback = 'froid' | 'chaud' | 'inconfort' | 'remonte' | 'trop_long' | 'mouille'
+export interface Piece {
+  id: string
+  nom: string
+  categorie: PieceCategory
+  niveauCouche: number
+  /** 1 (léger) à 5 (très chaud). */
+  chaleur: number
+  pluieOk: 'oui' | 'non' | 'inconnu'
+  contextesAutorises: WardrobeContext[]
+  brasLevesOk: boolean | 'inconnu'
+  longueurOk: boolean | 'inconnu'
+  confort: 'ok' | 'douloureux'
+  statut: 'actif' | 'a_retoucher' | 'a_vendre' | 'n_aime_pas' | 'a_entretenir'
+  quantite: number
+  /** Clé d'ensemble : les pièces qui la partagent se portent ensemble. */
+  lieA: string
+  incompatibilites: string[]
+  couleurDominante: string
+  notes: string
+  aVerifier: string[]
+}
+export interface WearLog { date: string; outfitId: string; pieceIds: string[]; groupes: WearGroup[]; retours: WearFeedback[]; photoUrl?: string; note: string }
+export interface WishItem { id: string; nom: string; type: 'achat' | 'retouche'; priorite: number; categorieManque: string; statut: 'ouvert' | 'fait'; note: string }
+export interface WardrobeSettings {
+  lat: number
+  lon: number
+  horairesTrajets: { departMatin: string; trajetBureau: string; sortieSoir: string }
+  seuilPluiePct: number
+  budgetMensuelEur: number | null
+  joursBloquesPluie: string[]
+}
+/** Choix du jour (contextes et météo retenue), relu sans réseau par le briefing et le MCP. */
+export interface WardrobeDay { date: string; contextes: WardrobeContext[]; ressentieMin?: number | null; pluie?: boolean | null; source?: 'open-meteo' | 'manuel' }
+export interface Wardrobe { pieces: Piece[]; wearLogs: WearLog[]; wishlist: WishItem[]; settings: WardrobeSettings; jour?: WardrobeDay }
+export interface WeatherData {
+  date: string
+  fetchedAt: string
+  hours: { heure: string; ressentie: number | null; pluiePct: number | null; pluieMm: number | null }[]
+}
 export interface Study {
   id: string
   title: string
@@ -754,6 +798,7 @@ export interface V3State {
   remindersSettings: RemindersSettings
   studies: Study[]
   vegeTransition: VegeTransition
+  wardrobe: Wardrobe
   /** « AAAA-MM-JJ » → état de la journée choisi à la main ; absent = vert. */
   dayModes: Record<string, DayState>
   /** Lundi → type de semaine choisi à la main (sinon alternance 3/3). */

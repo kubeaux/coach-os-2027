@@ -10,6 +10,7 @@ import { TESTS, globalRank, muscleRanks, testStatus } from '../lib/RankEngine'
 import { potentialState, weight7d } from '../lib/potential'
 import { dayMode, dayReadiness, streak, xpEvents } from '../lib/hunter'
 import { dayPlan } from '../lib/dayPlan'
+import { wardrobeSummary } from '../lib/wardrobe'
 import { adherence, gateOf, planOf, proteinHold, safetyOf, setMainMeal } from '../lib/transition'
 import { currentQuarter, quarterBadge } from '../lib/schedule'
 import { isActive, isChecked, isHabit, upcomingStart } from '../lib/habits'
@@ -160,6 +161,7 @@ export function look(db: Db, now: string, days: number) {
   const step = (s: { step: string; note: string; active: boolean; days?: number[] }) => ({ etape: s.step, note: s.note, active: s.active, ...(s.days ? { days: s.days } : {}) })
   return redact({
     priorite1: p.priorityOne || null,
+    gardeRobe: wardrobeForMcp(db, now),
     matin: db.lookAndSkincare.morningRoutine.map(step),
     soir: db.lookAndSkincare.eveningRoutine.map(step),
     conventionDays: '0 = dimanche … 6 = samedi',
@@ -168,6 +170,19 @@ export function look(db: Db, now: string, days: number) {
     entretiensDus: maintenanceItems(db, now).filter((i) => i.due).map((i) => ({ quoi: i.label, dernier: i.last ?? null })),
     plan: { maintenant: p.planNow.map((i) => ({ action: i.text, fait: i.done })), jours30a90: p.plan30to90.map((i) => ({ action: i.text, fait: i.done })) },
   })
+}
+
+/** Liste blanche : noms des pièces et règles ; ni notes, ni wishlist, ni budget. */
+function wardrobeForMcp(db: Db, now: string) {
+  const s = wardrobeSummary(db, now)
+  if (!s) return null
+  return {
+    contextes: s.contextes,
+    meteo: s.meteo,
+    propositions: s.propositions,
+    alertes: s.alertes,
+    regles: [`Pluie au-delà de ${db.wardrobe.settings.seuilPluiePct} % : chaussures et couche extérieure adaptées`, 'Répétition : 10 jours ouvrés au bureau, 21 jours en cours, 30 jours à l’image', 'Pièces à retoucher, à entretenir, à vendre ou non aimées exclues'],
+  }
 }
 
 export function quests(db: Db, now: string, days: number) {
@@ -187,6 +202,9 @@ export function quests(db: Db, now: string, days: number) {
     })),
   })
 }
+
+// ---------- Garde-robe (vérifications) ----------
+export { feedbackFix, mergeInventory, parseInventory, propose, sortedWishlist, summarizeWeather, toYaml, workdaysBetween } from '../lib/wardrobe'
 
 // ---------- Rappels « [COS:…] » (utilisé par le pont, jamais exposé par MCP) ----------
 export { applyReminderCheck, reminderItems, reminderState } from '../lib/dayPlan'

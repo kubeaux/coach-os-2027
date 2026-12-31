@@ -368,6 +368,56 @@ app.post('/api/upload/photo', uploadPhoto.single('file'), sendUploaded)
 app.post('/api/upload/meal', uploadMeal.single('file'), sendUploaded)
 app.post('/api/upload/vision', uploadVision.single('file'), sendUploaded)
 
+// ---------- Météo (Open-Meteo, sans clé) et inventaire local de la garde-robe ----------
+const WEATHER_CACHE = path.join(DATA_DIR, 'weather-cache.json')
+const meteo = async (endpoint, lat, lon, date, hourly) => {
+  const url = `https://api.open-meteo.com/v1/${endpoint}?latitude=${lat}&longitude=${lon}&hourly=${hourly}&timezone=Europe%2FParis&start_date=${date}&end_date=${date}`
+  const res = await fetch(url, { signal: AbortSignal.timeout(10000) })
+  if (!res.ok) throw new Error(`Open-Meteo ${res.status}`)
+  return (await res.json()).hourly
+}
+app.get('/api/weather', async (_req, res) => {
+  try {
+    const { lat, lon } = readDb().wardrobe.settings
+    const coord = (v, fallback) => (Number.isFinite(v) && Math.abs(v) <= 180 ? Number(v.toFixed(3)) : fallback)
+    const la = coord(lat, 48.857)
+    const lo = coord(lon, 2.352)
+    const date = localDateStr(new Date())
+    const key = `${date}|${la}|${lo}`
+    try {
+      const cached = JSON.parse(fs.readFileSync(WEATHER_CACHE, 'utf8'))
+      if (cached.key === key && Date.now() - Date.parse(cached.data.fetchedAt) < 60 * 60 * 1000) return res.json(cached.data)
+    } catch {
+      /* pas de cache lisible : on interroge le service */
+    }
+    // Ressentie et pluie en mm : modèle Météo-France (AROME), qui ne publie pas de probabilité de pluie ;
+    // la probabilité vient du modèle par défaut d'Open-Meteo.
+    const [arome, best] = await Promise.all([
+      meteo('meteofrance', la, lo, date, 'apparent_temperature,precipitation'),
+      meteo('forecast', la, lo, date, 'precipitation_probability'),
+    ])
+    const at = (serie, name, time) => serie[name]?.[serie.time.indexOf(time)] ?? null
+    const data = {
+      date,
+      fetchedAt: new Date().toISOString(),
+      hours: arome.time.map((time) => ({ heure: time.slice(11, 16), ressentie: at(arome, 'apparent_temperature', time), pluiePct: at(best, 'precipitation_probability', time), pluieMm: at(arome, 'precipitation', time) })),
+    }
+    fs.writeFileSync(WEATHER_CACHE, JSON.stringify({ key, data }))
+    res.json(data)
+  } catch (e) {
+    console.warn(`Météo : ${e.message}`)
+    res.status(502).json({ error: 'Météo indisponible pour le moment : saisis-la à la main.' })
+  }
+})
+// Lecture seule du fichier déposé localement (data/ n'est jamais versionné).
+app.get('/api/wardrobe/inventory', (_req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store').json({ found: true, text: fs.readFileSync(path.join(DATA_DIR, 'imports', 'inventaire-garde-robe.md'), 'utf8') })
+  } catch {
+    res.json({ found: false })
+  }
+})
+
 // ---------- Apple Rappels (macOS) ----------
 // Une instance de test (COACH_DATA_DIR) ne touche jamais aux vrais Rappels, sauf demande explicite.
 const reminders = createRemindersBridge({
