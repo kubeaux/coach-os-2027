@@ -11,3 +11,7 @@ mcp-dist/
 data/backups/
 exports/*
 !exports/update-live-briefing.mjs
+
+# Sauvegardes contenant des données de santé et le jeton webhook
+backup-v2-data/
+backup-v2-1-data/
