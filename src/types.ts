@@ -373,6 +373,8 @@ export interface HaradaGoal {
 export interface HaradaArea { id: string; name: string; goals: HaradaGoal[] }
 export interface HaradaPillar { id: string; index: number; name: string; linkedPillar?: Pillar; isLuckOrCharacter?: boolean }
 export interface HaradaAction {
+  /** Nom court de la compétence (facultatif). */
+  skillName?: string
   id: string
   pillarId: string
   slot: number
@@ -955,6 +957,8 @@ export interface V3State {
   monthlyDrafts: Record<string, Pick<MonthlyReset, 'worked' | 'blockers' | 'priority'>>
   /** Éléments déjà repris de l'ancien planner : supprimés ici, ils ne reviennent pas. */
   plannerImported: string[]
+  /** Coffres de la quête quotidienne déjà ouverts, par date. */
+  dayQuests: Record<string, { openedAt: string; xp: number; done: number; total: number; rank?: string; recovery?: boolean }>
   actingRoutine: ActingRoutine
   lookAndSkincare: LookAndSkincare
 }

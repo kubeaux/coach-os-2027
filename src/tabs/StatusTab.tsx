@@ -10,6 +10,7 @@ import MuscleBodyMap from '../components/MuscleBodyMap'
 import { FreshBanner } from '../components/ActingCommon'
 import { PotentialStatusCard, TransitionStatusCard } from '../components/TransitionCards'
 import DayCard from '../components/DayCard'
+import SkillsCard from '../components/SkillsCard'
 import DayPlanCard from '../components/DayPlanCard'
 import { currentQuarter, quarterBadge } from '../lib/schedule'
 import { Btn, Card } from '../components/ui'
@@ -106,6 +107,8 @@ export default function StatusTab({ goTab, goLive, openTransition }: { goTab: (t
             <Btn onClick={() => goTab('quetes')}><ScrollText size={15} /> Quêtes</Btn>
           </div>
         </Card>
+
+        <SkillsCard />
 
         <Card title="Attributs">
           <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4">

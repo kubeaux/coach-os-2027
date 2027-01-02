@@ -64,6 +64,7 @@ function ActionForm({ action, onClose }: { action: HaradaAction; onClose: () => 
             </select>
           </Field>
         </div>
+        <Field label="Nom de la compétence (court, facultatif)"><input className={inputCls} maxLength={30} value={edit.skillName ?? ''} onChange={(e) => set({ skillName: e.target.value || undefined })} /></Field>
         <Field label="Heure déclencheuse"><input type="time" className={inputCls} value={edit.cueTime ?? ''} onChange={(e) => set({ cueTime: e.target.value || undefined })} /></Field>
         {field('Lieu', 'cueLocation')}
         {field('Juste après…', 'stackAfter')}

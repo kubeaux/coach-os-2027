@@ -30,8 +30,8 @@ export const PILLARS: { id: Pillar; label: string; attr: HunterAttribute }[] = [
 export interface XpEvent {
   date: string
   xp: number
-  attr: HunterAttribute
-  pillar: Pillar
+  attr?: HunterAttribute
+  pillar?: Pillar
   /** Action cochée ou séance faite (compte pour la série de jours). */
   action: boolean
 }
@@ -57,6 +57,8 @@ export function xpEvents(db: Db, today: string): XpEvent[] {
   }
   for (const t of db.tasks) if (t.done && t.doneAt && inRange(t.doneAt.slice(0, 10))) byPillar(t.doneAt.slice(0, 10), t.xpReward, t.pillar)
   for (const e of actionXp(db)) if (inRange(e.date)) byPillar(e.date, e.xp, e.pillar)
+  // Coffre de la quête quotidienne : ni attribut ni pilier, pour ne fausser ni les stats ni l'équilibre de vie.
+  for (const [d, chest] of Object.entries(db.dayQuests ?? {})) if (inRange(d)) out.push({ date: d, xp: chest.xp, action: false })
   for (const v of Object.values(db.vegeLogs)) if (inRange(v.date) && v.supplementsTaken.length) add(v.date, 2 * v.supplementsTaken.length, 'vit', 'nutrition')
   for (const c of db.checkpoints) if (inRange(c.date)) add(c.date, 100, c.testId === 'run5k' || c.testId === 'plank' ? 'end' : 'for', 'corps', true)
   // Acting : même base pour tous les formats ; aucun bonus si l'effort vocal est haut (ne jamais pousser au forçage).

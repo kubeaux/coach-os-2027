@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, CircleAlert, Dumbbell, Grid3x3, Loader2, Moon, Sun, Timer, Zap } from 'lucide-react'
 import type { TabId } from './types'
+import SystemLayer from './components/SystemLayer'
 import { DbProvider, useDb } from './lib/store'
 import { useRestTimer } from './lib/timer'
 import { fmtTime, todayStr } from './lib/dates'
@@ -187,38 +188,6 @@ function TopNav({ tab, setTab }: { tab: TabId; setTab: (t: TabId) => void }) {
   )
 }
 
-/** Garde le niveau annoncé à jour et affiche « LEVEL UP ! » une seule fois par palier. */
-function LevelUp() {
-  const { db, update } = useDb()
-  const today = todayStr()
-  const xp = useMemo(() => totalXp(xpEvents(db, today)), [db, today])
-  const { level } = levelFromXp(xp)
-  const [toast, setToast] = useState<number | null>(null)
-
-  useEffect(() => {
-    const quiet = db.settings.quietLevelUp
-    if (db.settings.hunterSince && xp === db.xp && level <= db.level && !quiet) return
-    if (level > db.level && !quiet) setToast(level)
-    update((d) => ({ ...d, xp, level: Math.max(d.level, level), settings: { ...d.settings, hunterSince: d.settings.hunterSince ?? today, quietLevelUp: undefined } }))
-  }, [xp, level, db.xp, db.level, db.settings.hunterSince, db.settings.quietLevelUp, today, update])
-
-  useEffect(() => {
-    if (toast === null) return
-    const t = window.setTimeout(() => setToast(null), 4500)
-    return () => window.clearTimeout(t)
-  }, [toast])
-
-  if (toast === null) return null
-  return (
-    <div role="status" className="level-up fixed inset-x-0 top-24 z-50 mx-auto w-fit rounded-2xl border-2 border-sky-400 bg-[#0B0F17] px-10 py-5 text-center text-white shadow-[0_0_40px_#38BDF8]">
-      <button onClick={() => setToast(null)} className="block">
-        <span className="block text-2xl font-bold tracking-[0.3em] text-sky-300">LEVEL UP !</span>
-        <span className="font-editorial block text-4xl">Niveau {toast}</span>
-      </button>
-    </div>
-  )
-}
-
 function Shell() {
   const { db } = useDb()
   const [tab, setTab] = useState<TabId>('statut')
@@ -246,7 +215,7 @@ function Shell() {
   return (
     <div className="min-h-screen">
       <TopNav tab={tab} setTab={setTab} />
-      <LevelUp />
+      <SystemLayer />
 
       <main className="px-3 pt-5 pb-12 sm:px-6">
         <div className="mx-auto max-w-6xl">

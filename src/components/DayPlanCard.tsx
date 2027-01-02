@@ -11,6 +11,7 @@ import { bumpDay } from '../lib/habits'
 import { dayMode } from '../lib/hunter'
 import { wardrobeSummary } from '../lib/wardrobe'
 import { useTaskToggle } from '../lib/taskSync'
+import DailyQuest from './DailyQuest'
 import { CheckBox, Counter } from './HabitsPanel'
 import { Btn, Card, inputCls } from './ui'
 
@@ -66,6 +67,7 @@ export default function DayPlanCard({ goTab }: { goTab?: (t: TabId) => void }) {
         <input className={`${inputCls} mt-2`} aria-label="Motif (facultatif)" placeholder="Motif (facultatif)" maxLength={120} value={motif} onChange={(e) => setDay(mode, e.target.value)} />
       )}
       {needsComeback(db, today) && <p className="mt-2 rounded-xl border border-[color:var(--border-soft)] px-3 py-2 text-sm">1 loupé est humain — reprends au prochain créneau.</p>}
+      <DailyQuest />
       <ul className="mt-2">
         {plan.map((e) => (
           <li key={`${e.kind}:${e.id}`} className="flex items-center gap-2 py-1.5">
