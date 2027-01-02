@@ -156,6 +156,25 @@ console.log('— Épingles Harada vers Rappels')
   check('état local perdu : le rappel de demain n’est pas recréé', count(`[COS:${tomorrow}:harada:voix]`), 1)
 }
 
+console.log('— Épingle retirée : le rappel de demain disparaît')
+{
+  const s = setup()
+  const action = { id: 'voix', pillarId: 'p', slot: 0, title: 'Geste fictif', robotCriteria: 'fait', type: 'daily', cueTime: '08:15', pinnedThisWeek: true, createdAt: today, logs: {} }
+  s.db = { ...s.db, harada: { ...s.db.harada, actions: [action] } }
+  const next = new Date(now.getTime() + 86400000)
+  const tomorrow = `[COS:${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}:harada:voix]`
+  const count = (body) => s.p.items.filter((i) => i.body === body).length
+  const pin = (pinnedThisWeek) => { s.db = { ...s.db, harada: { ...s.db.harada, actions: [{ ...s.db.harada.actions[0], pinnedThisWeek }] } } }
+  await s.bridge.sync()
+  pin(false)
+  await s.bridge.sync()
+  check('retirée : demain enlevé, aujourd’hui gardé', [count(tomorrow), count(tag('harada:voix'))], [0, 1])
+  pin(true)
+  await s.bridge.sync()
+  await s.bridge.sync()
+  check('remise : recréé une seule fois', count(tomorrow), 1)
+}
+
 console.log('— Jour rouge : rappels suspendus')
 {
   const s = setup()

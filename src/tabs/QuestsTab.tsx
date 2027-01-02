@@ -15,6 +15,7 @@ import SkinBlocks from '../components/SkinBlocks'
 import DayPlanCard from '../components/DayPlanCard'
 import HaradaBoard from '../components/HaradaBoard'
 import HaradaCompass from '../components/HaradaCompass'
+import { ritualDue } from '../lib/harada'
 import HaradaJournal from '../components/HaradaJournal'
 import { top3Count } from '../lib/habits'
 import { Btn, Card, Field, PageTitle, inputCls } from '../components/ui'
@@ -112,6 +113,11 @@ export default function QuestsTab({ goTab }: { goTab: (t: TabId) => void }) {
       {view === 'grille' && <HaradaBoard />}
       {view === 'carnet' && <HaradaJournal />}
       {view === 'jour' && <>
+      {ritualDue(db, today) && (
+        <button onClick={() => setView('carnet')} className="w-full rounded-2xl border border-emerald-600 bg-emerald-500/15 px-4 py-3 text-left text-sm font-medium">
+          Rituel du dimanche : revue de la semaine, planning et épingles (10 min) →
+        </button>
+      )}
       <QuickAdd />
 
       <DayPlanCard goTab={goTab} />

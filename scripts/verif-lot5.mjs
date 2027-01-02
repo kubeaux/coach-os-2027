@@ -116,6 +116,22 @@ console.log('— Jour rouge et place réservée')
   check('rouge : plus de quête d’acting au plan', core.dayPlan(red, today).some((e) => e.id === 'jeu' || e.id === 'voix'), false)
 }
 
+console.log('— Rituel du dimanche')
+{
+  const w = (d) => [core.ritualWeek(d).week, core.ritualWeek(d).next]
+  check('dimanche 3 janvier : revoit 2026-W53, prépare le 4', w('2027-01-03'), ['2026-W53', '2027-01-04'])
+  check('lundi et mardi rattrapent la même semaine', [w('2027-01-04'), w('2027-01-05')], [['2026-W53', '2027-01-04'], ['2026-W53', '2027-01-04']])
+  check('dès mercredi : la semaine en cours', w('2027-01-06'), ['2027-W01', '2027-01-11'])
+  const db = base([action('a')], { quests: [habit('plan', { title: 'Planning du dimanche', freq: 'weekly' })] })
+  db.harada.reviews.weekly = [{ week: '2026-W53', summary: '', note: 'ancienne' }]
+  check('revue sans « terminé » : bandeau toujours dû', [core.ritualDue(db, '2027-01-03'), core.ritualDue(db, '2027-01-02')], [true, false])
+  const once = core.closeRitual(db, '2027-01-04', 'résumé')
+  const twice = core.closeRitual(once, '2027-01-05', 'résumé')
+  const q = twice.quests[0]
+  check('terminé deux fois : habitude cochée une seule fois, au dimanche revu, note gardée', [q.log, twice.harada.reviews.weekly.length, twice.harada.reviews.weekly[0].note, twice.harada.reviews.weekly[0].doneAt], [{ '2027-01-03': 1 }, 1, 'ancienne', '2027-01-04'])
+  check('terminé : plus de bandeau', core.ritualDue(twice, '2027-01-05'), false)
+}
+
 console.log('— XP et série')
 {
   const monday = '2027-01-11'

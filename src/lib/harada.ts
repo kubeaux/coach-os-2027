@@ -435,3 +435,32 @@ export function haradaBrief(db: Db, today: string): string[] {
     '',
   ]
 }
+
+// ---------- Rituel du dimanche ----------
+/** Lundi et mardi, on rattrape la semaine passée ; sinon on clôt la semaine en cours. */
+export function ritualWeek(today: string) {
+  const monday = mondayOfDay(today)
+  const sunday = today <= addDays(monday, 1) ? addDays(monday, -1) : addDays(monday, 6)
+  return { sunday, week: isoWeek(sunday), next: addDays(sunday, 1) }
+}
+
+/** Bandeau : du dimanche au mardi, tant que le rituel n'est pas terminé. */
+export function ritualDue(db: Db, today: string): boolean {
+  const { sunday, week } = ritualWeek(today)
+  if (today < sunday || !activeActions(db.harada).length) return false
+  return !db.harada.reviews.weekly.find((r) => r.week === week)?.doneAt
+}
+
+/** Termine la revue et coche l'habitude hebdomadaire du dimanche si elle existe. Rejouable sans effet. */
+export function closeRitual(db: Db, today: string, summary: string): Db {
+  const { sunday, week } = ritualWeek(today)
+  const old = db.harada.reviews.weekly.find((r) => r.week === week)
+  const review = { note: '', ...old, week, summary, doneAt: old?.doneAt ?? today }
+  const day = today < sunday ? today : sunday
+  const habit = db.quests.find((q) => q.freq === 'weekly' && q.status !== 'archived' && /dimanche/i.test(q.title))
+  return {
+    ...db,
+    quests: habit && !isChecked(db, habit, day) ? db.quests.map((q) => (q === habit ? withValue(q, day, checkValue(q)) : q)) : db.quests,
+    harada: { ...db.harada, reviews: { ...db.harada.reviews, weekly: [...db.harada.reviews.weekly.filter((r) => r.week !== week), review] } },
+  }
+}

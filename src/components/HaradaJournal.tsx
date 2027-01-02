@@ -1,10 +1,9 @@
 // Carnet & Revues : journal express ou complet, revue hebdo à partager, revue trimestrielle.
-import { useState } from 'react'
 import type { HaradaEntry } from '../types'
 import { useDb } from '../lib/store'
 import { fmtShort, todayStr } from '../lib/dates'
-import { activeActions, isMoney, isoWeek, weekRate } from '../lib/harada'
-import { Btn, Card, Field, inputCls } from './ui'
+import SundayRitual from './SundayRitual'
+import { Card, Field, inputCls } from './ui'
 
 const area = `${inputCls} min-h-16`
 
@@ -63,51 +62,6 @@ function Journal() {
   )
 }
 
-function Weekly() {
-  const { db, update } = useDb()
-  const today = todayStr()
-  const h = db.harada
-  const week = isoWeek(today)
-  const saved = h.reviews.weekly.find((r) => r.week === week)
-  const [copied, setCopied] = useState('')
-  // Rien d'argent dans ce qui se partage.
-  const actions = activeActions(h).filter((a) => !isMoney(db, a))
-  const rates = [...h.pillars].filter((p) => p.linkedPillar !== 'finances').sort((a, b) => a.index - b.index).map((p) => ({ name: p.name, rate: weekRate(db, p.id, today, actions) }))
-  const finished = actions.filter((a) => a.type === 'one_off' && a.doneAt)
-  const summary = [
-    `Revue ${week}`,
-    ...rates.map((r) => `- ${r.name} : ${r.rate === null ? '—' : `${r.rate} %`}`),
-    finished.length ? `Terminées, à remplacer : ${finished.map((a) => a.title).join(' ; ')}` : '',
-    h.mission.traps.length ? `Pièges à surveiller : ${h.mission.traps.map((t) => t.trap).join(' ; ')}` : '',
-  ].filter(Boolean).join('\n')
-
-  const save = (patch: { note?: string; swappedActions?: string }) =>
-    update((d) => {
-      const old = d.harada.reviews.weekly.find((r) => r.week === week)
-      const next = { week, note: '', ...old, ...patch, summary }
-      return { ...d, harada: { ...d.harada, reviews: { ...d.harada.reviews, weekly: [...d.harada.reviews.weekly.filter((r) => r.week !== week), next] } } }
-    })
-  const share = () => {
-    const text = [summary, saved?.note, saved?.swappedActions && `Actions remplacées : ${saved.swappedActions}`].filter(Boolean).join('\n')
-    navigator.clipboard.writeText(text).then(() => setCopied('Copié : colle-le dans ton message.'), () => setCopied('Copie refusée : sélectionne le texte à la main.'))
-  }
-
-  return (
-    <Card title={`Revue hebdo (10 min) · ${week}`}>
-      <pre className="rounded-xl border border-[color:var(--border-soft)] p-3 font-sans text-sm whitespace-pre-wrap">{summary}</pre>
-      <div className="mt-2 grid gap-3 md:grid-cols-2">
-        <Field label="Ma note : ce qui a bloqué, ma parade lundi"><textarea className={area} maxLength={1000} value={saved?.note ?? ''} onChange={(e) => save({ note: e.target.value })} /></Field>
-        <Field label="Actions remplacées"><textarea className={area} maxLength={500} value={saved?.swappedActions ?? ''} onChange={(e) => save({ swappedActions: e.target.value })} /></Field>
-      </div>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        <Btn variant="primary" onClick={() => save({})}>Enregistrer la revue</Btn>
-        <Btn onClick={share}>Copier pour mon mentor</Btn>
-        <span role="status" className="muted text-xs">{copied || (saved ? 'Revue enregistrée.' : '')}</span>
-      </div>
-    </Card>
-  )
-}
-
 function Quarterly() {
   const { db, update } = useDb()
   const today = todayStr()
@@ -134,7 +88,7 @@ export default function HaradaJournal() {
   return (
     <>
       <Journal />
-      <Weekly />
+      <SundayRitual />
       <Quarterly />
     </>
   )

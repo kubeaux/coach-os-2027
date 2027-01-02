@@ -180,6 +180,8 @@ function mergeCos(db, items, { cos, today, report }) {
   const completes = []
   const removes = []
   const wanted = new Set(cos.items(db, today).map((q) => q.id))
+  const tomorrow = localDate(new Date(new Date(`${today}T12:00:00`).getTime() + 86400000))
+  const early = new Set(cos.items(db, tomorrow).filter((q) => q.early).map((q) => q.id))
   const groups = new Map()
   const present = new Set()
   for (const item of items) {
@@ -187,6 +189,8 @@ function mergeCos(db, items, { cos, today, report }) {
     const key = `${date}:${id}`
     // Noté avant le filtre : un rappel créé la veille ne doit jamais être créé une seconde fois.
     present.add(key)
+    // Demain ne contient que des épingles à heure fixe : une épingle retirée depuis ne doit plus sonner.
+    if (date === tomorrow && !item.completed && !early.has(id)) removes.push({ id: item.id, cosKey: key })
     if (date < limit || date > today) continue
     groups.set(key, [...(groups.get(key) ?? []), item])
   }
@@ -216,7 +220,6 @@ function mergeCos(db, items, { cos, today, report }) {
     else completes.push({ id: item.id, completed: state, cosKey: key })
   }
   // Demain : seulement les actions épinglées à heure fixe, pour qu'elles sonnent même si le Mac dort le matin.
-  const tomorrow = localDate(new Date(new Date(`${today}T12:00:00`).getTime() + 86400000))
   for (const [date, list] of [[today, cos.items(next, today)], [tomorrow, cos.items(next, tomorrow).filter((q) => q.early)]]) {
     for (const q of list) {
       const key = `${date}:${q.id}`

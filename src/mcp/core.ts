@@ -220,6 +220,7 @@ export { feedbackFix, mergeInventory, rejectOutfit, parseInventory, propose, sor
 
 // ---------- Rappels « [COS:…] » (utilisé par le pont, jamais exposé par MCP) ----------
 export { applyReminderCheck, reminderItems, reminderState, reminderSuspended } from '../lib/dayPlan'
+export { closeRitual, ritualDue, ritualWeek } from '../lib/harada'
 
 // ---------- Écriture (base migrée complète en entrée, jamais la version filtrée) ----------
 export interface Write { db: Db; result: Record<string, unknown> }

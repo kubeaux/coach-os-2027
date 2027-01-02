@@ -6,7 +6,7 @@ import { remindersStatus, remindersSync, type RemindersStatus, type SyncReport }
 import { Alert, Btn, Card, Field, inputCls } from './ui'
 
 const describe = (r: SyncReport) =>
-  `Synchronisé : ${r.imported} importée(s), ${r.checkedFromPhone} cochée(s) et ${r.uncheckedFromPhone} décochée(s) depuis l’iPhone, ${r.pushed} envoyée(s)${r.removed ? `, ${r.removed} suspendue(s) (jour rouge)` : ''}${r.unlinked ? `, ${r.unlinked} retirée(s) de Rappels (conservée(s) ici)` : ''}.${r.warning ? ` ${r.warning}` : ''}`
+  `Synchronisé : ${r.imported} importée(s), ${r.checkedFromPhone} cochée(s) et ${r.uncheckedFromPhone} décochée(s) depuis l’iPhone, ${r.pushed} envoyée(s)${r.removed ? `, ${r.removed} retirée(s) (jour rouge ou épingle enlevée)` : ''}${r.unlinked ? `, ${r.unlinked} retirée(s) de Rappels (conservée(s) ici)` : ''}.${r.warning ? ` ${r.warning}` : ''}`
 
 export function SyncButton() {
   const { refresh, settle } = useDb()

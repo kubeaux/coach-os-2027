@@ -421,7 +421,7 @@ export interface Harada {
   actions: HaradaAction[]
   journal: Record<string, HaradaEntry>
   reviews: {
-    weekly: { week: string; summary: string; note: string; swappedActions?: string }[]
+    weekly: { week: string; summary: string; note: string; swappedActions?: string; doneAt?: string }[]
     quarterly: { quarter: string; note: string; changes: string }[]
   }
 }
