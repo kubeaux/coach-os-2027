@@ -966,7 +966,14 @@ app.use((err, _req, res, _next) => {
   res.status(err.status || 400).json({ error: err.french ? err.message : 'Requête invalide.' })
 })
 
-const server = app.listen(PORT, listenHost, () => {
+const server = app.listen(PORT, listenHost, (error) => {
+  // Express 5 signale ici les échecs d'écoute : sans ce test, un port occupé passait pour un démarrage réussi.
+  if (error) {
+    console.error(error.code === 'EADDRINUSE'
+      ? `CoachOS n’a pas démarré : le port ${PORT} est déjà utilisé (un autre CoachOS tourne sans doute). Ferme-le, puis relance.`
+      : `CoachOS n’a pas démarré : ${error.message}`)
+    process.exit(1)
+  }
   backupDb()
   if (MIRROR_DIR) console.log(`Sauvegardes : data/backups et ${MIRROR_DIR}`)
   console.log(`CoachOS 2027 : http://localhost:${PORT}`)
