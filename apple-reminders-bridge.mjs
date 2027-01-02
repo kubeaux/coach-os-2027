@@ -170,10 +170,13 @@ function mergeCos(db, items, { cos, today, report }) {
   const creates = []
   const completes = []
   const groups = new Map()
+  const present = new Set()
   for (const item of items) {
     const [, date, id] = COS.exec(item.body)
-    if (date < limit || date > today) continue
     const key = `${date}:${id}`
+    // Noté avant le filtre : un rappel créé la veille ne doit jamais être créé une seconde fois.
+    present.add(key)
+    if (date < limit || date > today) continue
     groups.set(key, [...(groups.get(key) ?? []), item])
   }
   let next = db
@@ -196,10 +199,14 @@ function mergeCos(db, items, { cos, today, report }) {
     if (state === item.completed) synced[key] = state
     else completes.push({ id: item.id, completed: state, cosKey: key })
   }
-  for (const q of cos.items(next, today)) {
-    const key = `${today}:${q.id}`
-    if (q.done || groups.has(key) || key in synced) continue
-    creates.push({ taskId: `cos:${key}`, name: q.title, body: `[COS:${key}]`, date: today, time: q.time, completed: false })
+  // Demain : seulement les actions épinglées à heure fixe, pour qu'elles sonnent même si le Mac dort le matin.
+  const tomorrow = localDate(new Date(new Date(`${today}T12:00:00`).getTime() + 86400000))
+  for (const [date, list] of [[today, cos.items(next, today)], [tomorrow, cos.items(next, tomorrow).filter((q) => q.early)]]) {
+    for (const q of list) {
+      const key = `${date}:${q.id}`
+      if (q.done || present.has(key) || key in synced) continue
+      creates.push({ taskId: `cos:${key}`, name: q.title, body: `[COS:${key}]`, date, time: q.time, completed: false })
+    }
   }
   if (Object.keys(synced).length || db.remindersSettings?.cosSynced) next = { ...next, remindersSettings: { ...next.remindersSettings, cosSynced: synced } }
   return { db: next, creates, completes }

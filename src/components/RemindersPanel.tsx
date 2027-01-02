@@ -67,7 +67,7 @@ export default function RemindersPanel() {
       {error && <Alert tone="red" className="mt-3">{error}</Alert>}
       <p className="muted mt-3 text-xs">
         À la première synchro, macOS demande l’autorisation de contrôler Rappels et la liste est créée ; iCloud la propage sur l’iPhone. Pas de Mac ? Le pont ne fonctionne que
-        sur macOS. Les quêtes du jour et la skincare sont envoyées avec une balise « [COS:…] » dans la note : ne la modifie pas, c’est elle qui relie le rappel à la quête. Une synchro via l’API Google Tasks pourrait être ajoutée plus tard (elle demandera un projet Google Cloud et ton autorisation) ; elle n’existe pas aujourd’hui.
+        sur macOS. Les quêtes du jour, la skincare et les actions épinglées de la grille (dès la veille quand elles ont une heure) sont envoyées avec une balise « [COS:…] » dans la note : ne la modifie pas, c’est elle qui relie le rappel à la quête. Une synchro via l’API Google Tasks pourrait être ajoutée plus tard (elle demandera un projet Google Cloud et ton autorisation) ; elle n’existe pas aujourd’hui.
       </p>
     </Card>
   )

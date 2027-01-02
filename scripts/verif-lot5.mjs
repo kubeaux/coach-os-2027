@@ -78,6 +78,32 @@ console.log('— Quête liée automatique ou en minutes')
   check('en minutes : aucun bouton', link({ unit: 'min', target: 90 }), [false, false])
 }
 
+console.log('— Rappels iPhone des épingles')
+{
+  const quests = ['q1', 'q2', 'q3', 'q4', 'q5', 'jeu'].map((id) => habit(id))
+  const db = base([
+    action('lie', { questId: 'jeu', cueTime: '18:30', pinnedThisWeek: true }),
+    action('libre', { slot: 1, cueTime: '08:15', pinnedThisWeek: true }),
+    action('hebdo', { slot: 2, type: 'weekly', targetPerWeek: 3, pinnedThisWeek: true }),
+    action('vieille', { slot: 3, pinnedThisWeek: true, archivedAt: today }),
+    action('unique', { slot: 4, type: 'one_off', pinnedThisWeek: true }),
+  ], { quests })
+  const items = core.planReminders(db, today)
+  const of = (id) => items.filter((i) => i.id === id)
+  check('liée hors plan : un seul rappel, celui de la quête, à l’heure du geste', of('jeu').map((i) => [i.time, i.early]), [['18:30', true]])
+  check('non liée : préfixée, à son heure', of('harada:libre').map((i) => i.time), ['08:15'])
+  check('hebdo et archivée non envoyées', [of('harada:hebdo').length, of('harada:vieille').length, of('harada:lie').length], [0, 0, 0])
+  const done = core.applyReminderCheck(db, today, 'harada:libre', true)
+  const twice = core.applyReminderCheck(done, today, 'harada:libre', true)
+  check('coche depuis l’iPhone, rejouée sans effet', [core.reminderState(twice, today, 'harada:libre'), one(twice, 'libre').logs[today]], [true, 1])
+  check('décoche', core.reminderState(core.applyReminderCheck(done, today, 'harada:libre', false), today, 'harada:libre'), false)
+  const u = core.applyReminderCheck(db, today, 'harada:unique', true)
+  check('action unique faite : close aussi les autres jours', core.reminderState(u, addDays(today, 1), 'harada:unique'), true)
+  check('archivée : identifiant inconnu', core.reminderState(db, today, 'harada:vieille'), null)
+  const red = base([action('v', { pillarId: 'voix-corps', cueTime: '08:15', pinnedThisWeek: true })], { pillars: [pillar('voix-corps', 0)], dayModes: { [today]: { mode: 'rouge' } } })
+  check('jour rouge : pilier suspendu non envoyé', core.planReminders(red, today).filter((i) => i.id === 'harada:v').length, 0)
+}
+
 console.log('— XP et série')
 {
   const monday = '2027-01-11'
@@ -129,7 +155,9 @@ console.log('— Plan du jour')
   const shown = plan.filter((e) => e.kind === 'harada').map((e) => e.when)
   check('les épingles au plus tôt d’abord', shown, ['07:00', '09:00', '12:00', '18:00', '22:00'].slice(0, shown.length))
   check('les autres sont signalées comme masquées', core.hiddenPins(db, today).length, pins.length - shown.length)
-  check('rappels iPhone inchangés par les épingles', core.planReminders(db, today).map((r) => r.id), core.planReminders(base([], { quests }), today).map((r) => r.id))
+  const ids0 = core.planReminders(base([], { quests }), today).map((r) => r.id)
+  const ids1 = core.planReminders(db, today).map((r) => r.id)
+  check('rappels : les anciens restent, les épingles s’ajoutent même plan plein', [ids0.every((id) => ids1.includes(id)), ids1.length - ids0.length], [true, pins.length])
   check('vert : pas de version courte', plan.some((e) => e.hint), false)
   const orange = core.dayPlan(base(pins, { quests, dayModes: { [today]: { mode: 'orange' } } }), today)
   check('orange : minVersion remontée', orange.filter((e) => e.kind === 'harada').every((e) => e.hint?.startsWith('mini')), true)

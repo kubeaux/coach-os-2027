@@ -7,7 +7,7 @@ import { checkAllSkin, skinLog, stepsFor, toggleSkin, type Moment } from './look
 import { logOf, suggestedFormat } from './actingRoutine'
 import { logHardSets, logsOn, sessionForDate } from './calc'
 import { PAY_FIRST_ID, payFirstDone, setPayFirst } from './finances'
-import { ACTION_XP, doneOn, isMoney, linkedQuest, pillarOf, pinnedToday } from './harada'
+import { ACTION_XP, check, doneOn, isMoney, linkedQuest, pillarOf, pinnedToday } from './harada'
 
 export interface PlanEntry {
   id: string
@@ -101,17 +101,62 @@ export function hiddenPins(db: Db, today: string, plan = dayPlan(db, today)) {
 // ---------- Rappels « [COS:date:id] » ----------
 const skinTitle = (id: string) => (id === 'skin-am' ? 'Skincare du matin' : 'Skincare du soir')
 
-/** Ce qui est envoyé sur l'iPhone : les quêtes du plan et la skincare. Les tâches ont déjà leur propre rappel. */
-export function reminderItems(db: Db, today: string): { id: string; title: string; time: string; done: boolean }[] {
-  const quests = dayPlan(db, today).filter((e) => e.kind === 'quest').map((e) => ({ id: e.id, title: e.title, time: isTime(e.when) ? e.when : '', done: e.done }))
-  const skin = ['skin-am', 'skin-pm'].filter((id) => stepsFor(db, MOMENTS[id], today).length).map((id) => ({ id, title: skinTitle(id), time: '', done: !!reminderState(db, today, id) }))
-  const pay = dayPlan(db, today).filter((e) => e.kind === 'epargne').map((e) => ({ id: e.id, title: e.title, time: '', done: e.done }))
-  return [...pay, ...quests, ...skin]
+/** Préfixe des actions Harada sans quête liée : évite toute collision avec l'identifiant d'une quête. */
+const PIN = 'harada:'
+export interface ReminderItem {
+  id: string
+  title: string
+  time: string
+  done: boolean
+  /** Épingle à heure fixe : le rappel peut être créé la veille. */
+  early?: boolean
 }
+
+/**
+ * Ce qui est envoyé sur l'iPhone : les quêtes du plan, la skincare et les actions épinglées (même quand le plan
+ * n'a plus de place). Les tâches ont déjà leur propre rappel.
+ */
+export function reminderItems(db: Db, today: string): ReminderItem[] {
+  const plan = dayPlan(db, today)
+  const quests: ReminderItem[] = plan.filter((e) => e.kind === 'quest').map((e) => ({ id: e.id, title: e.title, time: isTime(e.when) ? e.when : '', done: e.done }))
+  const skin = ['skin-am', 'skin-pm'].filter((id) => stepsFor(db, MOMENTS[id], today).length).map((id) => ({ id, title: skinTitle(id), time: '', done: !!reminderState(db, today, id) }))
+  const pay = plan.filter((e) => e.kind === 'epargne').map((e) => ({ id: e.id, title: e.title, time: '', done: e.done }))
+
+  const pins: ReminderItem[] = []
+  const merged = new Set<string>()
+  for (const a of pinnedToday(db, today)) {
+    const time = isTime(a.cueTime) ? a.cueTime! : ''
+    const q = a.type === 'daily' ? linkedQuest(db, a) : undefined
+    if (!q) {
+      pins.push({ id: PIN + a.id, title: a.title, time, done: !!reminderState(db, today, PIN + a.id), early: !!time })
+      continue
+    }
+    // Action liée : un seul rappel, celui de la quête, au nom et à l'heure du geste épinglé.
+    if (merged.has(q.id)) continue
+    merged.add(q.id)
+    let item = quests.find((i) => i.id === q.id)
+    if (!item) {
+      if (!dailyQuest(q, today)) continue
+      item = { id: q.id, title: q.title, time: isTime(q.time) ? q.time! : '', done: isChecked(db, q, today) }
+      quests.push(item)
+    }
+    item.title = `${item.title} : ${a.title}`
+    item.time ||= time
+    item.early = !!item.time
+  }
+  return [...pay, ...quests, ...skin, ...pins]
+}
+
+const pinOf = (db: Db, id: string) => (id.startsWith(PIN) ? db.harada?.actions.find((a) => !a.archivedAt && a.id === id.slice(PIN.length)) : undefined)
 
 /** Coché ou non ; null = identifiant inconnu (quête supprimée). */
 export function reminderState(db: Db, date: string, id: string): boolean | null {
   if (id === PAY_FIRST_ID) return db.finances.payFirst?.amount ? payFirstDone(db.finances, date) : null
+  if (id.startsWith(PIN)) {
+    const a = pinOf(db, id)
+    if (!a) return null
+    return a.type === 'one_off' ? !!a.doneAt : doneOn(db, a, date)
+  }
   if (MOMENTS[id]) return !!(MOMENTS[id] === 'morning' ? skinLog(db, date).morningComplete : skinLog(db, date).eveningComplete)
   const q = db.quests.find((x) => x.id === id)
   return q ? isChecked(db, q, date) : null
@@ -122,6 +167,7 @@ export function applyReminderCheck(db: Db, date: string, id: string, done: boole
   const state = reminderState(db, date, id)
   if (state === null || state === done) return db
   if (id === PAY_FIRST_ID) return setPayFirst(db, date, done)
+  if (id.startsWith(PIN)) return check(db, id.slice(PIN.length), date, done)
   const moment = MOMENTS[id]
   if (moment) {
     if (done) return checkAllSkin(db, date, moment)

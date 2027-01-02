@@ -128,5 +128,29 @@ console.log('— Rappels [COS:…]')
   check('logique des quêtes absente : avertissement et aucune tâche générique', [!!report.warning, s.db.tasks.length], [true, 0])
 }
 
+console.log('— Épingles Harada vers Rappels')
+{
+  const s = setup()
+  const action = { id: 'voix', pillarId: 'p', slot: 0, title: 'Geste fictif', robotCriteria: 'fait', type: 'daily', cueTime: '08:15', pinnedThisWeek: true, createdAt: today, logs: {} }
+  s.db = { ...s.db, harada: { ...s.db.harada, actions: [action] } }
+  const next = new Date(now.getTime() + 86400000)
+  const tomorrow = `${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}`
+  const count = (body) => s.p.items.filter((i) => i.body === body).length
+  await s.bridge.sync()
+  await s.bridge.sync()
+  check('aujourd’hui et demain, sans doublon', [count(tag('harada:voix')), count(`[COS:${tomorrow}:harada:voix]`)], [1, 1])
+  check('demain : seulement les épingles à heure fixe', s.p.items.filter((i) => i.body.startsWith(`[COS:${tomorrow}:`)).length, 1)
+  s.p.tick(tag('harada:voix'))
+  await s.bridge.sync()
+  await s.bridge.sync()
+  check('coché sur l’iPhone : action validée une seule fois', s.db.harada.actions[0].logs, { [today]: 1 })
+  s.p.tick(tag('harada:voix'), false)
+  await s.bridge.sync()
+  check('décoché sur l’iPhone', s.db.harada.actions[0].logs, {})
+  s.db = { ...s.db, remindersSettings: { ...s.db.remindersSettings, cosSynced: {} } }
+  await s.bridge.sync()
+  check('état local perdu : le rappel de demain n’est pas recréé', count(`[COS:${tomorrow}:harada:voix]`), 1)
+}
+
 console.log(failures ? `\n${failures} échec(s)` : '\nTout est conforme (Lot 1).')
 if (failures) process.exit(1)
