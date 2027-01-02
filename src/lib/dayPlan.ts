@@ -7,7 +7,7 @@ import { checkAllSkin, skinLog, stepsFor, toggleSkin, type Moment } from './look
 import { logOf, suggestedFormat } from './actingRoutine'
 import { logHardSets, logsOn, sessionForDate } from './calc'
 import { PAY_FIRST_ID, payFirstDone, setPayFirst } from './finances'
-import { ACTION_XP, check, doneOn, isMoney, linkedQuest, pillarOf, pinnedToday } from './harada'
+import { ACTION_XP, check, doneOn, isMoney, linkedQuest, pillarOf, pinnedToday, suspendedRed } from './harada'
 
 export interface PlanEntry {
   id: string
@@ -55,14 +55,20 @@ export function dayPlan(db: Db, today: string, { finances = true }: { finances?:
     fixed.push(entry({ id: 'rest-voice', kind: 'rest', title: 'Repos vocal', when: 'Journée', xp: 0, pillar: 'acting', done: false }))
   } else {
     if (session) fixed.push(entry({ id: 'training', kind: 'training', title: `Séance ${session.name}`, when: 'Journée', xp: 50 + 2 * logsOn(db, today).reduce((n, l) => n + logHardSets(l), 0), pillar: 'corps', done: logsOn(db, today).length > 0 }))
-    if (!quests.some((q) => q.e.pillar === 'acting')) {
+    // La quête d'acting du jour a sa place réservée (celle d'une action épinglée d'abord) : les tâches ne l'évincent pas.
+    const pinned = new Set(pinnedToday(db, today).map((a) => a.questId))
+    const acting = quests.filter((q) => q.e.pillar === 'acting')
+    const reserved = acting.find((q) => pinned.has(q.e.id)) ?? acting[0]
+    if (reserved) {
+      if (!reserved.top) fixed.push(reserved.e)
+    } else {
       const format = logOf(db, today)?.format ?? suggestedFormat(db, today)
       fixed.push(entry({ id: 'acting', kind: 'acting', title: 'Routine voix & corps', when: format === 'c' ? '18:45' : format === 'd' ? 'Midi' : 'Journée', xp: 20, pillar: 'acting', done: !!logOf(db, today)?.validated }))
     }
   }
 
   const top = [...quests, ...tasks].filter((x) => x.top).map((x) => x.e)
-  const others = [...tasks, ...quests].filter((x) => !x.top).map((x) => x.e)
+  const others = [...tasks, ...quests].filter((x) => !x.top && !fixed.includes(x.e)).map((x) => x.e)
   // Le 1er du mois, « se payer en premier » ne peut pas être évincé par la limite.
   const pay = allowed('finances') && today.endsWith('-01') && db.finances.payFirst?.amount
     ? [entry({ id: PAY_FIRST_ID, kind: 'epargne', title: PAY_FIRST_TITLE, when: 'Matin', xp: 10, pillar: 'finances', done: payFirstDone(db.finances, today) })]
@@ -148,6 +154,17 @@ export function reminderItems(db: Db, today: string): ReminderItem[] {
 }
 
 const pinOf = (db: Db, id: string) => (id.startsWith(PIN) ? db.harada?.actions.find((a) => !a.archivedAt && a.id === id.slice(PIN.length)) : undefined)
+
+/** Jour rouge : ce rappel n'a plus lieu d'être (même règle que le plan : corps, acting, piliers Harada suspendus). */
+export function reminderSuspended(db: Db, date: string, id: string): boolean {
+  if (dayMode(db, date) !== 'rouge') return false
+  if (id.startsWith(PIN)) {
+    const a = pinOf(db, id)
+    return !!a && suspendedRed(db, a)
+  }
+  const q = db.quests.find((x) => x.id === id)
+  return !!q && (q.pillar === 'corps' || q.pillar === 'acting')
+}
 
 /** Coché ou non ; null = identifiant inconnu (quête supprimée). */
 export function reminderState(db: Db, date: string, id: string): boolean | null {

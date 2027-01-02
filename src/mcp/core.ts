@@ -219,7 +219,7 @@ export { applyStyle, parseStyle, styleOf } from '../lib/wardrobeStyle'
 export { feedbackFix, mergeInventory, rejectOutfit, parseInventory, propose, sortedWishlist, summarizeWeather, toYaml, workdaysBetween } from '../lib/wardrobe'
 
 // ---------- Rappels « [COS:…] » (utilisé par le pont, jamais exposé par MCP) ----------
-export { applyReminderCheck, reminderItems, reminderState } from '../lib/dayPlan'
+export { applyReminderCheck, reminderItems, reminderState, reminderSuspended } from '../lib/dayPlan'
 
 // ---------- Écriture (base migrée complète en entrée, jamais la version filtrée) ----------
 export interface Write { db: Db; result: Record<string, unknown> }

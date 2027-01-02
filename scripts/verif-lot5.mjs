@@ -104,6 +104,18 @@ console.log('— Rappels iPhone des épingles')
   check('jour rouge : pilier suspendu non envoyé', core.planReminders(red, today).filter((i) => i.id === 'harada:v').length, 0)
 }
 
+console.log('— Jour rouge et place réservée')
+{
+  const quests = ['a', 'b', 'c', 'd', 'e'].map((id) => habit(id)).concat(habit('voix', { pillar: 'acting' }), habit('jeu', { pillar: 'acting' }))
+  const tasks = [1, 2, 3, 4, 5].map((n) => ({ id: `t${n}`, title: `Tâche ${n}`, pillar: 'vie', period: 'matin', xpReward: 10, done: false, dueDate: today }))
+  const db = base([action('r', { questId: 'jeu', cueTime: '18:30', pinnedThisWeek: true })], { quests, tasks })
+  const ids = core.dayPlan(db, today).map((e) => e.id)
+  check('plan plein de tâches : la quête d’acting épinglée reste, 5 entrées, sans doublon', [ids.includes('jeu'), ids.length, new Set(ids).size], [true, 5, 5])
+  check('et son rappel part, à l’heure du geste', core.planReminders(db, today).filter((i) => i.id === 'jeu').map((i) => i.time), ['18:30'])
+  const red = { ...db, dayModes: { [today]: { mode: 'rouge' } } }
+  check('rouge : plus de quête d’acting au plan', core.dayPlan(red, today).some((e) => e.id === 'jeu' || e.id === 'voix'), false)
+}
+
 console.log('— XP et série')
 {
   const monday = '2027-01-11'

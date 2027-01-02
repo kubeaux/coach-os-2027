@@ -43,6 +43,11 @@ db.harada = {
   pillars: [{ id: 'p', index: 0, name: 'Études & Finances' }],
   actions: [action('a1', 0, 'Action fictive'), action('a2', 1, `Vérifier le budget ${CANARY}`)],
   journal: { [today]: { mode: 'express', worked: `${CANARY}_journal` } },
+  areas: [{ id: 'd', name: 'Carrière & Finances', goals: [
+    { id: 'g1', title: 'Objectif fictif', kind: 'input', target: 3, unit: 'films', progress: 1 },
+    { id: 'g2', title: `Mettre 987654 € de côté ${CANARY}`, kind: 'outcome', target: 1, unit: '', progress: 0 },
+    { id: 'g3', title: `Suivre le budget ${CANARY}`, kind: 'input', target: 1, unit: '', progress: 0 },
+  ] }],
 }
 fs.writeFileSync(DB, JSON.stringify(db, null, 2))
 fs.writeFileSync(path.join(data, 'coach-settings.json'), JSON.stringify({ webhookToken: `${CANARY}_jeton` }))
@@ -94,6 +99,8 @@ try {
   }
   const harada = JSON.parse((await ro.call('coachos_get_quests')).text).harada
   check('quêtes : résumé Harada sans finances', harada.mission === 'Mission fictive' && harada.piliers.length === 1 && harada.piliers[0].nom === 'Études' && harada.epinglees.map((a) => a.titre).join() === 'Action fictive', JSON.stringify(harada))
+  const brief = (await ro.call('coachos_get_briefing')).text
+  check('briefing : mission et objectifs Harada, sans journal ni « pourquoi »', brief.includes('Mission fictive') && brief.includes('Objectif fictif (1/3 films)') && brief.includes('- Carrière :') && !leaks(brief), brief.slice(0, 300))
   const status = JSON.parse((await ro.call('coachos_get_status')).text)
   const acting = JSON.parse((await ro.call('coachos_get_acting')).text)
   check('statut daté du jour', status.date === today, status.date)

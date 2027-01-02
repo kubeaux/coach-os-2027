@@ -4,6 +4,7 @@ import { ListChecks } from 'lucide-react'
 import type { DayMode, TabId } from '../types'
 import { useDb } from '../lib/store'
 import { todayStr } from '../lib/dates'
+import { remindersSync } from '../lib/api'
 import { applyReminderCheck, dayPlan, hiddenPins, type PlanEntry } from '../lib/dayPlan'
 import { MAX_PINS, bump, check, doneOn, needsComeback, pinnedCount, weekItems } from '../lib/harada'
 import { bumpDay } from '../lib/habits'
@@ -20,7 +21,7 @@ const MODES: { id: DayMode; label: string; help: string; on: string }[] = [
 ]
 
 export default function DayPlanCard({ goTab }: { goTab?: (t: TabId) => void }) {
-  const { db, update } = useDb()
+  const { db, update, settle, refresh } = useDb()
   const checkTask = useTaskToggle()
   const today = todayStr()
   const mode = dayMode(db, today)
@@ -32,13 +33,16 @@ export default function DayPlanCard({ goTab }: { goTab?: (t: TabId) => void }) {
   // Recalculée seulement si la garde-robe ou la palette changent (pas à chaque case cochée).
   const tenue = useMemo(() => wardrobeSummary(db, today), [db.wardrobe, db.lookAndSkincare.profile, db.weekTypes, today])
 
-  const setDay = (next: DayMode, reason = motif) =>
+  const setDay = (next: DayMode, reason = motif) => {
     update((d) => {
       const dayModes = { ...d.dayModes }
       if (next === 'vert') delete dayModes[today]
       else dayModes[today] = { mode: next, ...(reason ? { motif: reason } : {}) }
       return { ...d, dayModes }
     })
+    // Entrer ou sortir du rouge retire ou remet les rappels tout de suite, sans attendre la synchro horaire.
+    if ((next === 'rouge') !== (mode === 'rouge')) void settle().then(remindersSync).catch(() => {}).finally(() => refresh())
+  }
 
   const toggle = (e: PlanEntry) => {
     if (e.kind === 'harada') return update((d) => check(d, e.id, today, !e.done))

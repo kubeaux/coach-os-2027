@@ -17,6 +17,7 @@ import { B12_ALERT, ESTABLISHED_WEEKS, PHASE_LABEL, adherence, gateOf, planOf, p
 import { FORMATS, WEEK_TARGET, coachAlerts, dominantFormat, doneThisWeek, freshness, lastWith, meanEffort, mechanicalSignal, nextDeadline, orlAlert, pendingPassage, validatedDays, alexandrinStatus, classeLibreReminder, weekLabel } from './actingRoutine'
 import { adherence7, maintenanceItems, profileOf } from './look'
 import { buildCheckin } from './checkin'
+import { haradaBrief } from './harada'
 
 /** `finances: false` (serveur MCP, fichier partagé) : ni section Finances, ni rien du pilier finances. */
 export function buildBriefing(db: Db, today: string, { finances = true }: { finances?: boolean } = {}): string {
@@ -173,6 +174,8 @@ export function buildBriefing(db: Db, today: string, { finances = true }: { fina
   L.push(`- Matin : ${skin.morning}/7 · Soir : ${skin.evening}/7 · SPF : ${skin.spf}/7`)
   L.push(`- Priorité #1 : ${profileOf(db).priorityOne || 'non définie'}`)
   L.push(`- Barber : ${when('lastBarberDate')} · photo visage : ${when('lastFacePhotoDate')}`, '')
+
+  L.push(...haradaBrief(db, today))
 
   L.push('## Échéances Acting / Études / Contenu (60 jours)')
   const due = [

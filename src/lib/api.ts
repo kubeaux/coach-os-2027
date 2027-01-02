@@ -205,6 +205,7 @@ export interface RemindersStatus {
   message: string
 }
 export interface SyncReport {
+  removed?: number
   imported: number
   checkedFromPhone: number
   uncheckedFromPhone: number

@@ -43,7 +43,11 @@ function phone() {
   let n = 0
   const run = async (action, p) => {
     if (action === 'read') return { items: structuredClone(items) }
-    const out = { created: [], completed: [], errors: 0 }
+    const out = { created: [], completed: [], removed: [], errors: 0 }
+    for (const c of p.removes ?? []) {
+      items.splice(items.findIndex((i) => i.id === c.id), 1)
+      out.removed.push(c)
+    }
     for (const c of p.creates) {
       const id = `r${++n}`
       items.push({ id, name: c.name, body: c.body, completed: !!c.completed, completionDate: null, modificationDate: new Date().toISOString(), dueDate: null, alldayDueDate: null })
@@ -67,7 +71,7 @@ function setup() {
   let db = base()
   let writes = 0
   const p = phone()
-  const bridge = createRemindersBridge({ readDb: () => structuredClone(db), writeDb: (x) => { db = x; writes++ }, run: p.run, platform: 'darwin', cos: async () => ({ items: (d, day) => core.reminderItems(core.prepare(d), day), state: core.reminderState, apply: core.applyReminderCheck }) })
+  const bridge = createRemindersBridge({ readDb: () => structuredClone(db), writeDb: (x) => { db = x; writes++ }, run: p.run, platform: 'darwin', cos: async () => ({ items: (d, day) => core.reminderItems(core.prepare(d), day), state: core.reminderState, apply: core.applyReminderCheck, suspended: core.reminderSuspended }) })
   return { p, bridge, get db() { return db }, set db(x) { db = x }, get writes() { return writes } }
 }
 const tag = (id) => `[COS:${today}:${id}]`
@@ -150,6 +154,32 @@ console.log('— Épingles Harada vers Rappels')
   s.db = { ...s.db, remindersSettings: { ...s.db.remindersSettings, cosSynced: {} } }
   await s.bridge.sync()
   check('état local perdu : le rappel de demain n’est pas recréé', count(`[COS:${tomorrow}:harada:voix]`), 1)
+}
+
+console.log('— Jour rouge : rappels suspendus')
+{
+  const s = setup()
+  const action = { id: 'voix', pillarId: 'voix-corps', slot: 0, title: 'Geste fictif', robotCriteria: 'fait', type: 'daily', cueTime: '08:15', pinnedThisWeek: true, createdAt: today, logs: {} }
+  s.db = { ...s.db, quests: [habit('lire'), habit('jeu', { pillar: 'acting' }), habit('marche', { pillar: 'corps' })], harada: { ...s.db.harada, actions: [action] } }
+  const has = (id) => s.p.items.filter((i) => i.body === tag(id)).length
+  const mode = (m) => { s.db = { ...s.db, dayModes: m ? { [today]: { mode: m } } : {} } }
+  await s.bridge.sync()
+  s.p.tick(tag('marche'))
+  await s.bridge.sync()
+  mode('rouge')
+  const report = await s.bridge.sync()
+  check('rouge : acting et voix retirés ; lecture, skincare et rappel coché gardés', [has('jeu'), has('harada:voix'), has('lire'), has('skin-am'), has('marche'), report.removed], [0, 0, 1, 1, 1, 2])
+  check('seconde synchro : rien à refaire', (await s.bridge.sync()).removed ?? 0, 0)
+  mode()
+  await s.bridge.sync()
+  await s.bridge.sync()
+  check('retour au vert : recréés une seule fois', [has('jeu'), has('harada:voix')], [1, 1])
+  s.p.items.splice(s.p.items.findIndex((i) => i.body === tag('lire')), 1)
+  mode('rouge')
+  await s.bridge.sync()
+  mode()
+  await s.bridge.sync()
+  check('rappel supprimé à la main : toujours pas recréé', has('lire'), 0)
 }
 
 console.log(failures ? `\n${failures} échec(s)` : '\nTout est conforme (Lot 1).')

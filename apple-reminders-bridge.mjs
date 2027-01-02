@@ -21,7 +21,7 @@ const COS_DAYS = 30
 export async function loadCos() {
   const { loadCore } = await import('./mcp/io.mjs')
   const core = await loadCore()
-  return { items: (db, day) => core.reminderItems(core.prepare(db), day), state: core.reminderState, apply: core.applyReminderCheck }
+  return { items: (db, day) => core.reminderItems(core.prepare(db), day), state: core.reminderState, apply: core.applyReminderCheck, suspended: core.reminderSuspended }
 }
 
 // Ces scripts ne touchent qu'à la liste demandée (app.lists.whose({ name })).
@@ -39,7 +39,7 @@ export const SCRIPTS = {
       completionDate: iso(doneAt[i]), modificationDate: iso(mod[i]), dueDate: iso(due[i]), alldayDueDate: iso(allday[i]) })) }`,
   apply: `
     const list = app.lists.whose({ name: p.list })[0]
-    const out = { created: [], completed: [], errors: 0 }
+    const out = { created: [], completed: [], removed: [], errors: 0 }
     p.creates.forEach((c) => {
       try {
         const props = { name: c.name, body: c.body }
@@ -59,6 +59,15 @@ export const SCRIPTS = {
       try {
         list.reminders.byId(c.id).completed = c.completed
         out.completed.push(c)
+      } catch (e) { out.errors++ }
+    })
+    ;(p.removes || []).forEach((c) => {
+      try {
+        // Dernier contrôle avant de supprimer : la balise attendue, et rien de coché.
+        const rem = list.reminders.byId(c.id)
+        if ((rem.body() || '').indexOf('[COS:' + c.cosKey + ']') < 0 || rem.completed()) return
+        app.delete(rem)
+        out.removed.push(c)
       } catch (e) { out.errors++ }
     })
     return out`,
@@ -169,6 +178,8 @@ function mergeCos(db, items, { cos, today, report }) {
   const synced = Object.fromEntries(Object.entries(before).filter(([key]) => key.slice(0, 10) >= limit))
   const creates = []
   const completes = []
+  const removes = []
+  const wanted = new Set(cos.items(db, today).map((q) => q.id))
   const groups = new Map()
   const present = new Set()
   for (const item of items) {
@@ -185,6 +196,11 @@ function mergeCos(db, items, { cos, today, report }) {
     const id = key.slice(11)
     const local = cos.state(next, date, id)
     if (local === null) continue // quête supprimée : rien à faire, surtout pas une tâche
+    // Jour rouge : le rappel d'aujourd'hui pas encore coché est retiré ; il sera recréé si la journée repasse au vert.
+    if (date === today && !local && !wanted.has(id) && cos.suspended?.(next, date, id) && group.every((i) => !i.completed)) {
+      removes.push(...group.map((i) => ({ id: i.id, cosKey: key })))
+      continue
+    }
     const base = synced[key]
     // En cas de doublons, celui qui a changé depuis le dernier état commun l’emporte.
     const item = group.find((i) => i.completed !== base) ?? group[0]
@@ -209,7 +225,7 @@ function mergeCos(db, items, { cos, today, report }) {
     }
   }
   if (Object.keys(synced).length || db.remindersSettings?.cosSynced) next = { ...next, remindersSettings: { ...next.remindersSettings, cosSynced: synced } }
-  return { db: next, creates, completes }
+  return { db: next, creates, completes, removes }
 }
 
 export function mergeReminders(db, items, { listName, now = new Date(), cos = null }) {
@@ -218,8 +234,8 @@ export function mergeReminders(db, items, { listName, now = new Date(), cos = nu
   const tasks = db.tasks.map((t) => ({ ...t }))
   const report = { imported: 0, checkedFromPhone: 0, uncheckedFromPhone: 0, pushed: 0, unlinked: 0 }
   const tagged = items.filter((i) => COS.test(i.body) && !ignored.has(i.id))
-  const quests = cos ? mergeCos(db, tagged, { cos, today, report }) : { db, creates: [], completes: [] }
-  const { creates, completes } = quests
+  const quests = cos ? mergeCos(db, tagged, { cos, today, report }) : { db, creates: [], completes: [], removes: [] }
+  const { creates, completes, removes } = quests
   const seen = new Set()
 
   const setDone = (t, done, at) => {
@@ -307,7 +323,7 @@ export function mergeReminders(db, items, { listName, now = new Date(), cos = nu
 
   const merged = { ...quests.db, tasks }
   const changed = JSON.stringify(merged) !== JSON.stringify(db)
-  return { db: merged, changed, creates, completes, report }
+  return { db: merged, changed, creates, completes, removes, report }
 }
 
 /** Reporte dans la base (relue) ce que Rappels a confirmé. */
@@ -330,6 +346,11 @@ export function applyResults(db, result, listName) {
     if (t) Object.assign(t, { externalId: c.id, externalList: listName, externalSource: t.externalSource ?? 'apple_reminders' })
     if (t) confirmed(t, !!c.completed)
     else ignoredIds.push(c.id) // supprimée pendant l'envoi
+  }
+  for (const c of result.removed ?? []) {
+    // Sans cette trace effacée, le rappel ne reviendrait jamais après un retour au vert.
+    if (c.cosKey in cosSynced) cosTouched = true
+    delete cosSynced[c.cosKey]
   }
   for (const c of result.completed) {
     if (c.cosKey) {
@@ -389,11 +410,12 @@ export function createRemindersBridge({ readDb, writeDb, platform = process.plat
     })
     const merged = mergeReminders(readDb(), items, { listName, cos: quests })
     if (merged.changed) writeDb(merged.db)
-    if (merged.creates.length || merged.completes.length) {
-      const result = await run('apply', { list: listName, creates: merged.creates, completes: merged.completes })
+    if (merged.creates.length || merged.completes.length || merged.removes.length) {
+      const result = await run('apply', { list: listName, creates: merged.creates, completes: merged.completes, removes: merged.removes })
       const applied = applyResults(readDb(), result, listName)
       if (applied.changed) writeDb(applied.db)
       merged.report.pushed = result.created.length + result.completed.length
+      merged.report.removed = result.removed?.length ?? 0
       if (result.errors) throw fail(`${result.errors} élément(s) n’ont pas pu être envoyés vers Rappels ; ils seront retentés.`)
     }
     return { ok: true, listName, ...merged.report, ...(warning ? { warning } : {}) }

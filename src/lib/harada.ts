@@ -416,3 +416,22 @@ export function haradaSummary(db: Db, today: string) {
       })),
   }
 }
+
+/** Section du briefing pour Claude. Même filtre que le résumé MCP : ni finances, ni journal, ni « pourquoi ». */
+export function haradaBrief(db: Db, today: string): string[] {
+  const s = haradaSummary(db, today)
+  const clean = (name: string) => name.replace(/\s*(,|&|et)\s*finances?\b|\bfinances?\s*(,|&|et)?\s*/gi, '').trim()
+  const areas = db.harada.areas.flatMap((area) => {
+    const goals = area.goals.filter((g) => !MONEY_HINT.test(`${g.title} ${g.unit}`))
+    return goals.length ? [`- ${clean(area.name)} : ${goals.map((g) => `${g.title} (${g.progress}/${g.target}${g.unit ? ` ${g.unit}` : ''})`).join(' ; ')}`] : []
+  })
+  if (!s.mission && !s.piliers.length && !areas.length) return []
+  return [
+    '## Mission et méthode Harada 2027',
+    ...(s.mission ? [`- Mission : ${s.mission}`] : []),
+    ...(s.piliers.length ? [`- Piliers (% vivant sur 14 jours) : ${s.piliers.map((p) => `${p.nom} ${p.vivant14j === null ? '—' : `${p.vivant14j} %`}`).join(' · ')}`] : []),
+    ...s.epinglees.map((a) => `- Épinglée : ${a.titre} (${a.semaine}/${a.objectif} cette semaine${a.faiteAujourdhui ? ', faite aujourd’hui' : ''})`),
+    ...(areas.length ? ['Objectifs par domaine (progression saisie à la main : 0 veut souvent dire « pas encore mise à jour ») :', ...areas] : []),
+    '',
+  ]
+}
