@@ -13,8 +13,13 @@ import HabitsPanel, { CheckBox } from '../components/HabitsPanel'
 import { ActingQuestCard } from '../components/ActingCommon'
 import SkinBlocks from '../components/SkinBlocks'
 import DayPlanCard from '../components/DayPlanCard'
+import HaradaBoard from '../components/HaradaBoard'
+import HaradaCompass from '../components/HaradaCompass'
+import HaradaJournal from '../components/HaradaJournal'
 import { top3Count } from '../lib/habits'
 import { Btn, Card, Field, PageTitle, inputCls } from '../components/ui'
+
+const VIEWS = [{ id: 'jour', label: 'Mon jour' }, { id: 'boussole', label: 'Boussole 2027' }, { id: 'grille', label: 'Grille 81' }, { id: 'carnet', label: 'Carnet & Revues' }] as const
 
 const PERIODS: { id: DayPeriod; label: string }[] = [
   { id: 'matin', label: 'Matin' },
@@ -77,6 +82,7 @@ function QuickAdd() {
 export default function QuestsTab({ goTab }: { goTab: (t: TabId) => void }) {
   const { db, update } = useDb()
   const today = todayStr()
+  const [view, setView] = useState<(typeof VIEWS)[number]['id']>('jour')
   // Du jour : sans date, ou échéance atteinte ; les faites un autre jour sortent. Le futur est dans le Calendrier.
   const tasks = db.tasks.filter((t) => (t.done ? t.doneAt?.slice(0, 10) === today : !t.dueDate || t.dueDate <= today))
   const later = db.tasks.filter((t) => !t.done && t.dueDate && t.dueDate > today).sort((a, b) => a.dueDate!.localeCompare(b.dueDate!))
@@ -95,6 +101,17 @@ export default function QuestsTab({ goTab }: { goTab: (t: TabId) => void }) {
   return (
     <div className="space-y-4">
       <PageTitle title="Quêtes" subtitle={`${fmtLong(today)} · ${xp} XP au total`} />
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Vue des quêtes">
+        {VIEWS.map((v) => (
+          <button key={v.id} aria-pressed={view === v.id} onClick={() => setView(v.id)} className={`rounded-full border px-3 py-1.5 text-sm font-medium ${view === v.id ? 'border-emerald-600 bg-emerald-500/15' : 'border-[color:var(--border-soft)]'}`}>
+            {v.label}
+          </button>
+        ))}
+      </div>
+      {view === 'boussole' && <HaradaCompass />}
+      {view === 'grille' && <HaradaBoard />}
+      {view === 'carnet' && <HaradaJournal />}
+      {view === 'jour' && <>
       <QuickAdd />
 
       <DayPlanCard goTab={goTab} />
@@ -141,6 +158,7 @@ export default function QuestsTab({ goTab }: { goTab: (t: TabId) => void }) {
         <SkinBlocks />
         {later.length > 0 && <p className="muted mt-3 text-xs">{later.length} tâche(s) à venir, visibles dans le Calendrier. Prochaine : {later[0].title} ({fmtShort(later[0].dueDate!)}).</p>}
       </Card>
+      </>}
     </div>
   )
 }

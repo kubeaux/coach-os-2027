@@ -168,6 +168,9 @@ function normalizeV3(d: Db): V3State {
   const settings = state.wardrobe.settings as Partial<V3State['wardrobe']['settings']> | undefined
   state.wardrobe.settings = { ...v3Defaults.wardrobe.settings, ...settings, horairesTrajets: { ...v3Defaults.wardrobe.settings.horairesTrajets, ...settings?.horairesTrajets } }
   state.finances.payFirst = { ...v3Defaults.finances.payFirst, ...state.finances.payFirst }
+  const h = state.harada
+  h.mission = { ...v3Defaults.harada.mission, ...h.mission, whys: { ...v3Defaults.harada.mission.whys, ...h.mission?.whys } }
+  h.reviews = { ...(structuredClone(v3Defaults.harada.reviews) as typeof h.reviews), ...h.reviews }
   return state
 }
 
@@ -237,6 +240,14 @@ export async function fetchInventory(): Promise<string> {
   if (!data.found || !data.text) throw new Error('Aucun fichier data/imports/inventaire-garde-robe.md sur ce Mac : colle son contenu.')
   return data.text
 }
+/** Fichier local data/harada-2027.yaml, déjà lu par le serveur ; null s'il n'existe pas. */
+export async function fetchHaradaFile(): Promise<unknown> {
+  const res = await fetch('/api/harada/file', { cache: 'no-store' })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error || 'Lecture du fichier impossible : redémarre CoachOS.')
+  return body.found ? body.data : null
+}
+
 export async function fetchStyle(): Promise<unknown> {
   const data = await parse<{ found: boolean; data?: unknown } | null>(await req('/api/wardrobe/style'))
   if (!data) throw new Error('Redémarre CoachOS pour lire wardrobe-style.yaml.')

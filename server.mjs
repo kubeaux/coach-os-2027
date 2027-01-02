@@ -435,6 +435,22 @@ app.get('/api/wardrobe/style', (_req, res) => {
   }
 })
 
+// Méthode Harada : fichier local facultatif, même principe que le style de la garde-robe.
+app.get('/api/harada/file', (_req, res) => {
+  res.set('Cache-Control', 'no-store')
+  let text
+  try {
+    text = fs.readFileSync(path.join(DATA_DIR, 'harada-2027.yaml'), 'utf8')
+  } catch {
+    return res.json({ found: false })
+  }
+  try {
+    res.json({ found: true, data: parseYaml(text) })
+  } catch (e) {
+    res.status(400).json({ error: `harada-2027.yaml illisible, ligne ${e.linePos?.[0]?.line ?? '?'} : vérifie l’indentation.` })
+  }
+})
+
 // ---------- Apple Rappels (macOS) ----------
 // Une instance de test (COACH_DATA_DIR) ne touche jamais aux vrais Rappels, sauf demande explicite.
 const reminders = createRemindersBridge({

@@ -35,6 +35,15 @@ delete db.wardrobe.jour
 db.finances.transactions.push({ id: 'zf', date: today, type: 'depense', category: `${CANARY}_categorie`, label: `${CANARY}_libelle`, amount: 12, account: 'z' })
 db.finances.positions = [{ id: 'zp', accountId: 'z', name: `${CANARY}_ligne`, classe: 'ETF', quantity: 1, pru: 1, price: 1, priceDate: today }]
 db.finances.liabilities = [{ id: 'zl', name: `${CANARY}_credit`, remaining: 1 }]
+// Harada : le journal, les « pourquoi » et les actions d'argent portent le repère et ne doivent jamais sortir.
+const action = (id, slot, title) => ({ id, pillarId: 'p', slot, title, robotCriteria: 'fait', type: 'daily', pinnedThisWeek: true, logs: {} })
+db.harada = {
+  ...db.harada,
+  mission: { ...db.harada.mission, title: 'Mission fictive', whys: { ...db.harada.mission.whys, selfTangible: `${CANARY}_pourquoi` } },
+  pillars: [{ id: 'p', index: 0, name: 'Études & Finances' }],
+  actions: [action('a1', 0, 'Action fictive'), action('a2', 1, `Vérifier le budget ${CANARY}`)],
+  journal: { [today]: { mode: 'express', worked: `${CANARY}_journal` } },
+}
 fs.writeFileSync(DB, JSON.stringify(db, null, 2))
 fs.writeFileSync(path.join(data, 'coach-settings.json'), JSON.stringify({ webhookToken: `${CANARY}_jeton` }))
 
@@ -77,13 +86,14 @@ try {
   console.log('— Lecture seule (défaut)')
   const before = fs.readFileSync(DB, 'utf8')
   const ro = await connect()
-  check('8 outils de lecture, aucun d’écriture', ro.names.length === 8 && ro.names.every((n) => n.startsWith('coachos_get_')), ro.names)
-  const money = await ro.call('coachos_get_finances')
-  check('coachos_get_finances : totaux, sans nom ni libellé', !money.error && !money.text.includes(CANARY) && JSON.parse(money.text).cashFlow.length === 3 && typeof JSON.parse(money.text).patrimoine.net === 'number', money.text.slice(0, 300))
-  for (const name of ro.names.filter((n) => n !== 'coachos_get_finances')) {
+  check('7 outils de lecture, aucun d’écriture', ro.names.length === 7 && ro.names.every((n) => n.startsWith('coachos_get_')), ro.names)
+  check('aucun outil de finances', !ro.names.some((n) => /financ/i.test(n)), ro.names)
+  for (const name of ro.names) {
     const r = await ro.call(name)
     check(`${name} répond, sans rien de financier`, !r.error && !leaks(r.text), r.text.slice(0, 300))
   }
+  const harada = JSON.parse((await ro.call('coachos_get_quests')).text).harada
+  check('quêtes : résumé Harada sans finances', harada.mission === 'Mission fictive' && harada.piliers.length === 1 && harada.piliers[0].nom === 'Études' && harada.epinglees.map((a) => a.titre).join() === 'Action fictive', JSON.stringify(harada))
   const status = JSON.parse((await ro.call('coachos_get_status')).text)
   const acting = JSON.parse((await ro.call('coachos_get_acting')).text)
   check('statut daté du jour', status.date === today, status.date)
@@ -111,12 +121,12 @@ try {
   await ro.client.close()
 
   const fake = await connect('true')
-  check('COACHOS_MCP_WRITE=true n’active rien', fake.names.length === 8)
+  check('COACHOS_MCP_WRITE=true n’active rien', fake.names.length === 7)
   await fake.client.close()
 
   console.log('— Écriture (COACHOS_MCP_WRITE=1)')
   const rw = await connect('1')
-  check('12 outils', rw.names.length === 12, rw.names)
+  check('11 outils', rw.names.length === 11, rw.names)
   const read = () => JSON.parse(fs.readFileSync(DB, 'utf8'))
   const backups = () => (fs.existsSync(path.join(data, 'backups')) ? fs.readdirSync(path.join(data, 'backups')).filter((f) => f.startsWith('pre-mcp-')) : [])
   const start = read()

@@ -1,13 +1,13 @@
 // Quêtes à trois rythmes (les habitudes) : cocher, minutes, pause, édition, historique, arrivées à venir.
 import { useState } from 'react'
-import { Archive, ArchiveRestore, Check, Flame, Pause, Pencil, Play, Plus, Star, X } from 'lucide-react'
+import { Archive, ArchiveRestore, Check, Flame, Minus, Pause, Pencil, Play, Plus, Star, X } from 'lucide-react'
 import type { Freq, Pillar, Quest } from '../types'
 import { useDb } from '../lib/store'
 import { fmtFull, fmtShort, todayStr } from '../lib/dates'
 import { fmt } from '../lib/calc'
 import { PILLARS } from '../lib/hunter'
 import {
-  RHYTHMS, checkValue, isActive, isAutoDone, isChecked, newHabit, progress, streak, threshold, top3Count, upcomingStart, valueOn, withStatus, withValue,
+  RHYTHMS, bumpDay, checkValue, isActive, isAutoDone, isChecked, newHabit, progress, streak, threshold, top3Count, upcomingStart, valueOn, withStatus, withValue,
 } from '../lib/habits'
 import { Btn, Card, Empty, Field, NumField, inputCls } from './ui'
 
@@ -23,6 +23,21 @@ export function CheckBox({ on, onClick, label, color }: { on: boolean; onClick: 
     >
       {on && <Check size={14} />}
     </button>
+  )
+}
+
+const stepBtn = 'flex items-center justify-center rounded-lg border border-[color:var(--border-soft)] disabled:opacity-40'
+
+/** Compteur de la période : « 1 / 3 » avec −1 et +1. */
+export function Counter({ count, target, label, onStep, buttons = true, compact }: { count: number; target: number; label: string; onStep: (delta: 1 | -1) => void; buttons?: boolean; compact?: boolean }) {
+  // Serré dans une case de la grille sur petit écran.
+  const step = `${stepBtn} ${compact ? 'h-7 w-7 max-sm:w-6' : 'h-8 w-8'}`
+  return (
+    <span className={`inline-flex shrink-0 items-center ${compact ? 'gap-0.5 sm:gap-1.5' : 'gap-1.5'}`}>
+      {buttons && <button type="button" className={step} aria-label={`Retirer une fois : ${label}`} disabled={count <= 0} onClick={() => onStep(-1)}><Minus size={14} /></button>}
+      <span className={`${compact ? 'min-w-8 text-xs sm:text-sm' : 'min-w-10 text-sm'} text-center font-medium tabular-nums ${count >= target ? 'text-emerald-600 dark:text-emerald-400' : ''}`}>{fmt(count, 0)} / {target}</span>
+      {buttons && <button type="button" className={step} aria-label={`Ajouter une fois : ${label}`} onClick={() => onStep(1)}><Plus size={14} /></button>}
+    </span>
   )
 }
 
@@ -156,6 +171,9 @@ export default function HabitsPanel() {
         </div>
         {q.unit === 'min' && active && (
           <div className="w-20"><NumField value={value || undefined} placeholder="min" onCommit={(v) => set(q.id, (x) => withValue(x, today, v ?? 0))} /></div>
+        )}
+        {freq !== 'daily' && q.unit !== 'min' && !q.auto && active && (
+          <Counter count={done} target={q.target ?? 1} label={q.title} onStep={(delta) => set(q.id, (x) => bumpDay(x, today, delta))} />
         )}
         <span className="flex w-16 items-center justify-end gap-1 text-xs tabular-nums" title="Série"><Flame size={13} className={run ? 'text-amber-500' : 'muted'} />{run} {r.unit}</span>
         <button className={`${iconBtn} ${q.top3 === today ? '!text-amber-500' : ''}`} aria-pressed={q.top3 === today} aria-label={`Top 3 : ${q.title}`} title="Mettre dans le Top 3 du jour" onClick={() => toggleTop(q)}><Star size={14} /></button>

@@ -4,11 +4,13 @@ import { ListChecks } from 'lucide-react'
 import type { DayMode, TabId } from '../types'
 import { useDb } from '../lib/store'
 import { todayStr } from '../lib/dates'
-import { applyReminderCheck, dayPlan, type PlanEntry } from '../lib/dayPlan'
+import { applyReminderCheck, dayPlan, hiddenPins, type PlanEntry } from '../lib/dayPlan'
+import { MAX_PINS, bump, check, doneOn, needsComeback, pinnedCount, weekItems } from '../lib/harada'
+import { bumpDay } from '../lib/habits'
 import { dayMode } from '../lib/hunter'
 import { wardrobeSummary } from '../lib/wardrobe'
 import { useTaskToggle } from '../lib/taskSync'
-import { CheckBox } from './HabitsPanel'
+import { CheckBox, Counter } from './HabitsPanel'
 import { Btn, Card, inputCls } from './ui'
 
 const MODES: { id: DayMode; label: string; help: string; on: string }[] = [
@@ -24,6 +26,9 @@ export default function DayPlanCard({ goTab }: { goTab?: (t: TabId) => void }) {
   const mode = dayMode(db, today)
   const motif = db.dayModes[today]?.motif ?? ''
   const plan = dayPlan(db, today)
+  const hidden = hiddenPins(db, today, plan)
+  const week = weekItems(db, today, mode)
+  const pins = pinnedCount(db.harada)
   // Recalculée seulement si la garde-robe ou la palette changent (pas à chaque case cochée).
   const tenue = useMemo(() => wardrobeSummary(db, today), [db.wardrobe, db.lookAndSkincare.profile, db.weekTypes, today])
 
@@ -36,6 +41,7 @@ export default function DayPlanCard({ goTab }: { goTab?: (t: TabId) => void }) {
     })
 
   const toggle = (e: PlanEntry) => {
+    if (e.kind === 'harada') return update((d) => check(d, e.id, today, !e.done))
     const task = e.kind === 'task' ? db.tasks.find((t) => t.id === e.id) : undefined
     if (task) return checkTask(task, !task.done)
     update((d) => applyReminderCheck(d, today, e.id, !e.done))
@@ -55,12 +61,14 @@ export default function DayPlanCard({ goTab }: { goTab?: (t: TabId) => void }) {
       {mode !== 'vert' && (
         <input className={`${inputCls} mt-2`} aria-label="Motif (facultatif)" placeholder="Motif (facultatif)" maxLength={120} value={motif} onChange={(e) => setDay(mode, e.target.value)} />
       )}
+      {needsComeback(db, today) && <p className="mt-2 rounded-xl border border-[color:var(--border-soft)] px-3 py-2 text-sm">1 loupé est humain — reprends au prochain créneau.</p>}
       <ul className="mt-2">
         {plan.map((e) => (
           <li key={`${e.kind}:${e.id}`} className="flex items-center gap-2 py-1.5">
-            {e.kind === 'quest' || e.kind === 'task' || e.kind === 'skin' || e.kind === 'epargne' ? <CheckBox on={e.done} label={e.title} onClick={() => toggle(e)} /> : <span className="w-6 shrink-0 text-center" aria-hidden>{e.done ? '✓' : '•'}</span>}
+            {e.kind === 'quest' || e.kind === 'task' || e.kind === 'skin' || e.kind === 'epargne' || e.kind === 'harada' ? <CheckBox on={e.done} label={e.title} onClick={() => toggle(e)} /> : <span className="w-6 shrink-0 text-center" aria-hidden>{e.done ? '✓' : '•'}</span>}
             <span className="min-w-0 flex-1 text-sm">
               <span className={e.done ? 'line-through opacity-60' : ''}>{e.title}</span>
+              {e.hint && <span className="block text-xs text-amber-700 dark:text-amber-300">Version courte : {e.hint}</span>}
               <span className="muted block text-xs">{e.when} · {e.xp} XP · {e.pillarLabel}</span>
             </span>
             {goTab && link[e.kind] && <Btn variant="ghost" onClick={() => goTab(link[e.kind]!)}>Ouvrir</Btn>}
@@ -68,6 +76,35 @@ export default function DayPlanCard({ goTab }: { goTab?: (t: TabId) => void }) {
         ))}
       </ul>
       {!plan.length && <p className="muted text-sm">Rien de prévu : ajoute une quête ou une tâche.</p>}
+      {hidden.length > 0 && (
+        <details className="mt-2 text-sm">
+          <summary className="cursor-pointer font-medium text-amber-700 dark:text-amber-300">{hidden.length} épingle(s) masquée(s) : le plan est plein</summary>
+          <ul className="mt-1">
+            {hidden.map((a) => (
+              <li key={a.id} className="flex items-center gap-2 py-1">
+                <CheckBox on={doneOn(db, a, today)} label={a.title} onClick={() => update((d) => check(d, a.id, today, !doneOn(d, a, today)))} />
+                <span className="min-w-0 flex-1">{a.title}{mode === 'orange' && a.minVersion && <span className="block text-xs text-amber-700 dark:text-amber-300">Version courte : {a.minVersion}</span>}</span>
+                {a.cueTime && <span className="muted text-xs">{a.cueTime}</span>}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {week.length > 0 && (
+        <div className="mt-3 border-t border-[color:var(--border-soft)] pt-2">
+          <p className="muted text-xs font-semibold tracking-widest uppercase">Cette semaine</p>
+          <ul>
+            {week.map((w) => (
+              <li key={`${w.kind}:${w.id}`} className="flex items-center gap-2 py-1 text-sm">
+                <span className="min-w-0 flex-1">{w.title}{w.hint && <span className="block text-xs text-amber-700 dark:text-amber-300">Version courte : {w.hint}</span>}</span>
+                <Counter count={w.count} target={w.target} label={w.title} buttons={w.buttons}
+                  onStep={(delta) => update((d) => (w.kind === 'action' ? bump(d, w.id, today, delta) : { ...d, quests: d.quests.map((q) => (q.id === w.id ? bumpDay(q, today, delta) : q)) }))} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {pins > MAX_PINS && <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">{pins} actions épinglées : au-delà de {MAX_PINS}, la semaine se disperse.</p>}
       {tenue && (
         <p className="muted mt-2 text-xs">
           {tenue.ligne}

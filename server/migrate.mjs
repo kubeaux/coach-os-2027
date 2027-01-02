@@ -90,6 +90,16 @@ export function migrateCoachDb(raw) {
       settings: { ...structuredClone(base), ...current, horairesTrajets: { ...base.horairesTrajets, ...current.horairesTrajets } },
     }
   }
+  // Harada : mission, « pourquoi » et revues sont imbriqués sur deux niveaux.
+  if (isPlainObj(out.harada)) {
+    const base = V3_DEFAULTS.harada
+    const mission = isPlainObj(out.harada.mission) ? out.harada.mission : {}
+    out.harada = {
+      ...out.harada,
+      mission: { ...structuredClone(base.mission), ...mission, whys: { ...base.mission.whys, ...mission.whys } },
+      reviews: { ...structuredClone(base.reviews), ...out.harada.reviews },
+    }
+  }
   // Se payer en premier : objet imbriqué complété sans écraser.
   if (isPlainObj(out.finances?.payFirst)) out.finances = { ...out.finances, payFirst: { ...structuredClone(V3_DEFAULTS.finances.payFirst), ...out.finances.payFirst } }
   // La transition végé se calcule désormais sur 28 jours glissants (l'ancien réglage 14/30 est remplacé).

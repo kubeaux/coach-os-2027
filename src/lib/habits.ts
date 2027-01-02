@@ -79,6 +79,12 @@ export function withValue(q: Quest, day: string, v: number): Quest {
   return { ...q, log, completedDates: counts ? [...others, day] : others }
 }
 
+/** +1 ce jour ; −1 retire de ce jour, sinon du dernier jour saisi de la même période. */
+export function bumpDay(q: Quest, day: string, delta: 1 | -1): Quest {
+  const target = delta > 0 ? day : periodOf(q, day).filter((d) => d <= day && manualValue(q, d) > 0).pop()
+  return target ? withValue(q, target, manualValue(q, target) + delta) : q
+}
+
 /** Ce qu'un clic sur la case enregistre. */
 export const checkValue = (q: Quest) => (q.unit === 'min' || (q.freq ?? 'daily') === 'daily' ? (q.target ?? 1) : 1)
 

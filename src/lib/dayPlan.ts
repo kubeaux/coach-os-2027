@@ -7,10 +7,11 @@ import { checkAllSkin, skinLog, stepsFor, toggleSkin, type Moment } from './look
 import { logOf, suggestedFormat } from './actingRoutine'
 import { logHardSets, logsOn, sessionForDate } from './calc'
 import { PAY_FIRST_ID, payFirstDone, setPayFirst } from './finances'
+import { ACTION_XP, doneOn, isMoney, linkedQuest, pillarOf, pinnedToday } from './harada'
 
 export interface PlanEntry {
   id: string
-  kind: 'quest' | 'task' | 'training' | 'acting' | 'skin' | 'rest' | 'epargne'
+  kind: 'quest' | 'task' | 'training' | 'acting' | 'skin' | 'rest' | 'epargne' | 'harada'
   title: string
   /** « HH:MM » quand il est connu, sinon le moment de la journée. */
   when: string
@@ -18,6 +19,8 @@ export interface PlanEntry {
   pillar: Pillar
   pillarLabel: string
   done: boolean
+  /** Version minimale de l'action, en journée orange. */
+  hint?: string
 }
 
 export const PLAN_MAX = 5
@@ -71,7 +74,28 @@ export function dayPlan(db: Db, today: string, { finances = true }: { finances?:
     if (picked.length >= 3 || !stepsFor(db, MOMENTS[id], today).length) continue
     picked.push(entry({ id, kind: 'skin', title: skinTitle(id), when: id === 'skin-am' ? 'Matin' : 'Soir', xp: 3, pillar: 'vie', done: !!reminderState(db, today, id) }))
   }
+  // Les actions Harada ne prennent que les places restantes : aucune quête, tâche ou skincare n'est évincée.
+  const shown = new Set(picked.filter((e) => e.kind === 'quest').map((e) => e.id))
+  for (const a of pinnedToday(db, today)) {
+    if (picked.length >= PLAN_MAX) break
+    const q = linkedQuest(db, a)
+    const pillar = pillarOf(db, a)?.linkedPillar ?? q?.pillar ?? 'vie'
+    if ((q && shown.has(q.id)) || !allowed(pillar) || (!finances && isMoney(db, a))) continue
+    picked.push(entry({ id: a.id, kind: 'harada', title: a.title, when: isTime(a.cueTime) ? a.cueTime! : 'Journée', xp: q?.xpReward ?? ACTION_XP, pillar, done: doneOn(db, a, today) }))
+  }
+  if (dayMode(db, today) === 'orange') {
+    for (const e of picked) {
+      const action = db.harada.actions.find((a) => !a.archivedAt && (e.kind === 'harada' ? a.id === e.id : e.kind === 'quest' && a.questId === e.id))
+      if (action?.minVersion) e.hint = action.minVersion
+    }
+  }
   return picked.sort((a, b) => rank(a.when).localeCompare(rank(b.when)))
+}
+
+/** Épingles du jour que le plan n'a pas pu afficher : la carte les montre à part. */
+export function hiddenPins(db: Db, today: string, plan = dayPlan(db, today)) {
+  const ids = new Set(plan.map((e) => e.id))
+  return pinnedToday(db, today).filter((a) => !ids.has(a.id) && !(a.questId && ids.has(a.questId)))
 }
 
 // ---------- Rappels « [COS:date:id] » ----------

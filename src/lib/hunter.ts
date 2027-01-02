@@ -5,6 +5,7 @@ import { addDays } from './dates'
 import { acwr, dailyOf, logHardSets, logSetCount, metricDone, readiness } from './calc'
 import { ZONE_LABEL } from './recovery'
 import { habitXp, isHabit } from './habits'
+import { actionXp } from './harada'
 
 export const ATTRIBUTES: { id: HunterAttribute; code: string; label: string; source: string }[] = [
   { id: 'for', code: 'FOR', label: 'Force', source: 'Séances et checkpoints de force' },
@@ -55,6 +56,7 @@ export function xpEvents(db: Db, today: string): XpEvent[] {
     }
   }
   for (const t of db.tasks) if (t.done && t.doneAt && inRange(t.doneAt.slice(0, 10))) byPillar(t.doneAt.slice(0, 10), t.xpReward, t.pillar)
+  for (const e of actionXp(db)) if (inRange(e.date)) byPillar(e.date, e.xp, e.pillar)
   for (const v of Object.values(db.vegeLogs)) if (inRange(v.date) && v.supplementsTaken.length) add(v.date, 2 * v.supplementsTaken.length, 'vit', 'nutrition')
   for (const c of db.checkpoints) if (inRange(c.date)) add(c.date, 100, c.testId === 'run5k' || c.testId === 'plank' ? 'end' : 'for', 'corps', true)
   // Acting : même base pour tous les formats ; aucun bonus si l'effort vocal est haut (ne jamais pousser au forçage).

@@ -42,8 +42,7 @@ read('coachos_get_nutrition', 'Calories et macros par jour, adhésion végé/vé
 read('coachos_get_training', 'Séances récentes (charges, répétitions, RIR) et progressions.', 28, core.training)
 read('coachos_get_acting', 'Semaine interne et échéances, régularité, effort vocal, TMP et s/z, variations P4, alertes voix.', 28, core.actingReport)
 read('coachos_get_look_skincare', 'Priorité #1, routines matin/soir avec leurs jours, adhérence, entretiens dus.', 14, core.look)
-read('coachos_get_quests', 'Quêtes et tâches du jour, série en cours et historique récent.', 7, core.quests)
-read('coachos_get_finances', 'Revue hebdo : cash-flow 3 mois, patrimoine net, fuites et leviers de revenus. Totaux seulement, sans compte ni libellé.', 0, core.finances)
+read('coachos_get_quests', 'Quêtes et tâches du jour, série en cours, historique récent et résumé Harada (mission, piliers, épingles).', 7, core.quests)
 
 if (process.env.COACHOS_MCP_WRITE === '1') {
   const refreshBriefing = () =>

@@ -1,5 +1,5 @@
-// Ce que le serveur MCP peut lire et modifier. Lecture : liste blanche de champs (jamais de jetons ; les finances
-// ne sortent que par `finances`, en totaux).
+// Ce que le serveur MCP peut lire et modifier. Lecture : liste blanche de champs (jamais de jetons ni de finances,
+// et ni journal ni « pourquoi » de la méthode Harada).
 // Regroupé par rolldown dans mcp-dist/core.mjs ; réutilise les mêmes calculs que l'application.
 import type { Db, MainDiet, MealKey, Pillar, Task } from '../types'
 import { normalizeDb } from '../lib/api'
@@ -11,7 +11,7 @@ import { TESTS, globalRank, muscleRanks, testStatus } from '../lib/RankEngine'
 import { potentialState, weight7d } from '../lib/potential'
 import { dayMode, dayReadiness, streak, xpEvents } from '../lib/hunter'
 import { dayPlan } from '../lib/dayPlan'
-import { financesSummary } from '../lib/finances'
+import { haradaSummary } from '../lib/harada'
 import { wardrobeSummary } from '../lib/wardrobe'
 import { adherence, gateOf, planOf, proteinHold, safetyOf, setMainMeal } from '../lib/transition'
 import { currentQuarter, quarterBadge } from '../lib/schedule'
@@ -45,7 +45,6 @@ const avg = (v: (number | null)[]) => {
 const open = <T extends { pillar: Pillar }>(list: T[]) => list.filter((x) => x.pillar !== 'finances')
 
 /** Totaux construits champ par champ : aucun nom, libellé ou numéro. Pas de `redact`, qui masquerait la note fixe. */
-export const finances = (db: Db, now: string) => financesSummary(db, now)
 
 export const briefing = (db: Db, now: string) => redact(buildBriefing(db, now, { finances: false }))
 
@@ -198,6 +197,7 @@ export function quests(db: Db, now: string, days: number) {
     serieJours: streak(events, now, db.dayModes),
     modeJournee: dayMode(db, now),
     planDuJour: dayPlan(db, now, { finances: false }),
+    harada: haradaSummary(db, now),
     quetes: habits.map((q) => ({ titre: q.title, pilier: q.pillar, rythme: q.freq ?? 'daily', faiteAujourdhui: isChecked(db, q, now), enPause: q.status === 'paused' })),
     taches: open(db.tasks).filter((t) => (t.done ? t.doneAt?.slice(0, 10) === now : !t.dueDate || t.dueDate <= now)).map((t) => ({ titre: t.title, moment: t.period, echeance: t.dueDate ?? null, faite: t.done })),
     historique: last(now, days).map((d) => ({
@@ -207,6 +207,12 @@ export function quests(db: Db, now: string, days: number) {
     })),
   })
 }
+
+// ---------- Harada (vérifications) ----------
+export * from '../lib/harada'
+export { bumpDay } from '../lib/habits'
+export { dayPlan, hiddenPins, reminderItems as planReminders } from '../lib/dayPlan'
+export { totalXp, streak, xpEvents } from '../lib/hunter'
 
 // ---------- Garde-robe (vérifications) ----------
 export { applyStyle, parseStyle, styleOf } from '../lib/wardrobeStyle'

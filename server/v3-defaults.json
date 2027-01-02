@@ -1,4 +1,14 @@
 {
+  "harada": {
+    "identities": [],
+    "visionLongTerm": "",
+    "mission": { "title": "", "deadline": "", "whys": { "selfTangible": "", "selfIntangible": "", "othersTangible": "", "othersIntangible": "" }, "strengths": [], "traps": [] },
+    "areas": [],
+    "pillars": [],
+    "actions": [],
+    "journal": {},
+    "reviews": { "weekly": [], "quarterly": [] }
+  },
   "xp": 0,
   "level": 1,
   "hunterStats": {},

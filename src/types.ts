@@ -357,6 +357,75 @@ export interface CoachNotes {
 export const JOINT_ZONES: JointZone[] = ['epaules', 'coudes', 'poignets', 'bas_dos', 'hanches', 'genoux', 'ischios', 'chevilles']
 export const WEEK_DAYS: WeekDay[] = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim']
 
+// ---------- Méthode Harada (grille 81) ----------
+export type HaradaType = 'daily' | 'weekly' | 'one_off'
+export interface HaradaGoal {
+  id: string
+  title: string
+  kind: 'outcome' | 'input'
+  target: number
+  unit: string
+  progress: number
+  deadline: string
+  status: 'active' | 'paused' | 'replaced'
+  quarterlyNote: string
+}
+export interface HaradaArea { id: string; name: string; goals: HaradaGoal[] }
+export interface HaradaPillar { id: string; index: number; name: string; linkedPillar?: Pillar; isLuckOrCharacter?: boolean }
+export interface HaradaAction {
+  id: string
+  pillarId: string
+  slot: number
+  title: string
+  /** Vérifiable par oui ou non. */
+  robotCriteria: string
+  type: HaradaType
+  targetPerWeek?: number
+  cueTime?: string
+  cueLocation?: string
+  stackAfter?: string
+  envRemove?: string
+  envAdd?: string
+  minVersion?: string
+  pinnedThisWeek: boolean
+  doneAt?: string
+  /** Quête existante qui tient le compteur : l'action ne compte alors rien elle-même. */
+  questId?: string
+  createdAt?: string
+  /** Action remplacée : son historique reste. */
+  archivedAt?: string
+  logs: Record<string, number>
+}
+export interface HaradaEntry {
+  mode: 'express' | 'full'
+  worked?: string
+  changeTomorrow?: string
+  scheduleNote?: string
+  score10?: number
+  wins?: string[]
+  mistakeAndFix?: string
+  gratitude?: string
+}
+export interface Harada {
+  identities: string[]
+  visionLongTerm: string
+  mission: {
+    title: string
+    deadline: string
+    whys: { selfTangible: string; selfIntangible: string; othersTangible: string; othersIntangible: string }
+    strengths: string[]
+    traps: { trap: string; parade: string }[]
+  }
+  areas: HaradaArea[]
+  pillars: HaradaPillar[]
+  actions: HaradaAction[]
+  journal: Record<string, HaradaEntry>
+  reviews: {
+    weekly: { week: string; summary: string; note: string; swappedActions?: string }[]
+    quarterly: { quarter: string; note: string; changes: string }[]
+  }
+}
+
 // ---------- V3 « Système Unifié » ----------
 // Les formes reprises de Planner 2027 gardent les mêmes noms de champs, pour un import direct.
 
@@ -850,6 +919,7 @@ export interface LookAndSkincare {
 }
 
 export interface V3State {
+  harada: Harada
   bodyPotential: BodyPotential
   nutritionDailySync: Record<string, NutritionSync>
   /** Choix manuel de la source d'un jour ; absent = automatique (repas détaillés d'abord). */
